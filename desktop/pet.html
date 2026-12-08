@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+    </style>
+  </head>
+  <body>
+    <script>
+      // Report script errors to the app's log.
+      window.onerror = (msg, _src, line) =>
+        window.webkit?.messageHandlers?.log?.postMessage(`${msg} (line ${line})`);
+    </script>
+    <script>
+      // cat.js is pasted here by the app, with its `export`s removed so it
+      // runs as a classic script (module scripts don't run in a page loaded
+      // from a string).
+      /*CAT_JS*/
+
+      const cat = createClackTabby("");
+      document.body.append(cat.el);
+
+      // Called by the app (TabbyTypist.swift).
+      window.tabby = {
+        key: (k) => cat.pressKey(k),
+        mouse: (x, y, click) => cat.useMouse(x, y, click || null),
+        coat: (id) => setCoat(id),
+        showKeys: (on) => setShowKeyLabels(on),
+      };
+    </script>
+  </body>
+</html>
