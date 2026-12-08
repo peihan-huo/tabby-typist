@@ -13,6 +13,9 @@ swiftc -O -swift-version 5 -target "$(uname -m)-apple-macos13.0" \
 cp Info.plist "$app/Contents/Info.plist"
 cp pet.html ../cat.js "$app/Contents/Resources/"
 
-# Ad-hoc signature, so macOS can remember the Accessibility permission.
-codesign --force --sign - "$app"
+# Ad-hoc signature with a requirement that names only the bundle id, so the
+# Accessibility permission you grant keeps working after a rebuild (a plain
+# ad-hoc signature is tied to this exact build).
+codesign --force --sign - \
+  --requirements '=designated => identifier "io.github.peihan-huo.tabby-typist"' "$app"
 echo "Built $PWD/$app"

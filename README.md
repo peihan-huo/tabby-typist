@@ -45,8 +45,9 @@ cat's animation: nothing is recorded, stored or sent. macOS hides typing in
 password fields from it, and **Show Typed Letters** turns off the letters
 in the key bubbles if you share your screen.
 
-Each rebuild gets a new signature, so after rebuilding you may need to turn
-Tabby Typist off and on again in the Accessibility list.
+If the cat stops reacting to typing (for example after updating from an
+older build), reset its permission and allow it again:
+`tccutil reset Accessibility io.github.peihan-huo.tabby-typist`, then reopen the app.
 
 ## In a browser
 
