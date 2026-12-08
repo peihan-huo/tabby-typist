@@ -1,2 +1,5 @@
 desktop/build/
+windows/node_modules/
+windows/assets/
+windows/dist/
 .DS_Store

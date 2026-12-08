@@ -8,6 +8,25 @@ style of the [Clack-Clack](https://github.com/Chingyim/Clack-Clack) desktop pet.
 - It follows what it's doing with its eyes, blinks, twitches an ear and swishes its tail.
 - Pick a grey tabby, orange tabby or black cat.
 
+## On your Windows desktop
+
+Download **TabbyTypist-…-setup.exe** (installs it) or
+**TabbyTypist-…-portable.exe** (runs without installing) from
+[Releases](https://github.com/peihan-huo/tabby-typist/releases/latest).
+The app isn't code-signed, so the first time Windows SmartScreen may warn:
+choose **More info → Run anyway**.
+
+The cat sits above the taskbar in the bottom-right corner, on top of every
+window, and clicks go straight through it. Right-click the cat icon in the
+system tray to pick the cat, change its size, move it, hide the typed
+letters, open it at login, or quit. It sees your typing straight away (no
+permission needed on Windows); keys only ever become the cat's animation:
+nothing is recorded, stored or sent.
+
+To build it yourself: `cd windows && npm ci && npm run dist` (on Windows),
+or run it from source with `npm start`. Pushing a `v*` tag builds it on
+GitHub Actions and publishes a release.
+
 ## On your Mac desktop
 
 The cat sits in a corner of the screen, on top of every window, and clicks
@@ -41,5 +60,7 @@ or move and click the mouse.
 | `cat.js`                   | The cat: drawn with the Canvas 2D API at 60 fps, no images or libraries |
 | `index.html`               | The browser page                                                   |
 | `desktop/TabbyTypist.swift`| The macOS app: a transparent window showing the cat, plus the menu |
-| `desktop/pet.html`         | The page the app shows (`cat.js` is pasted in at launch)           |
+| `desktop/pet.html`         | The page both desktop apps show (`cat.js` is pasted in at launch)  |
 | `desktop/build.sh`         | Builds `desktop/build/Tabby Typist.app`                            |
+| `windows/main.js`          | The Windows app (Electron): the same transparent window, a tray menu, and a keyboard and mouse hook |
+| `.github/workflows/windows.yml` | Builds the Windows `.exe` files and publishes them on a `v*` tag |

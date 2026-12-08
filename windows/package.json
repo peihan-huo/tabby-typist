@@ -1,0 +1,48 @@
+{
+  "name": "tabby-typist",
+  "productName": "Tabby Typist",
+  "version": "0.1.0",
+  "description": "A cat that sits on your desktop and types along with you",
+  "author": "peihan-huo",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "assets": "node copy-assets.js",
+    "start": "npm run assets && electron .",
+    "dist": "npm run assets && electron-builder --win portable nsis --x64"
+  },
+  "dependencies": {
+    "uiohook-napi": "^1.5.5"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "io.github.peihan-huo.tabby-typist",
+    "productName": "Tabby Typist",
+    "files": [
+      "main.js",
+      "assets/**",
+      "package.json"
+    ],
+    "icon": "icon.png",
+    "win": {
+      "artifactName": "TabbyTypist-${version}-${arch}-${target}.${ext}"
+    },
+    "portable": {
+      "artifactName": "TabbyTypist-${version}-portable.exe"
+    },
+    "nsis": {
+      "artifactName": "TabbyTypist-${version}-setup.exe",
+      "oneClick": true,
+      "perMachine": false
+    }
+  },
+  "allowScripts": {
+    "electron": true,
+    "uiohook-napi": true,
+    "electron-winstaller": false
+  }
+}
