@@ -10,7 +10,7 @@
   "scripts": {
     "assets": "node copy-assets.js",
     "start": "npm run assets && electron .",
-    "dist": "npm run assets && electron-builder --win portable nsis --x64"
+    "dist": "npm run assets && electron-builder --win portable nsis --x64 --publish never"
   },
   "dependencies": {
     "uiohook-napi": "^1.5.5"
