@@ -36,12 +36,20 @@
       const cat = createClackTabby("");
       document.body.append(cat.el);
 
-      // Called by the app (TabbyTypist.swift).
+      // Called by the app (TabbyTypist.swift / main.js).
       window.tabby = {
         key: (k) => cat.pressKey(k),
-        mouse: (x, y, click) => cat.useMouse(x, y, click || null),
-        coat: (id) => setCoat(id),
+        mouse: (x, y, click, wx, wy) => {
+          if (typeof wx === "number" && typeof wy === "number") {
+            cat.chaseCursor(wx * 440, wy * 392);
+          }
+          cat.useMouse(x, y, click || null);
+        },
+        cursor: (lx, ly) => cat.chaseCursor(lx, ly),
+        coat: (id, animate = true) => setCoat(id, animate),
         showKeys: (on) => setShowKeyLabels(on),
+        nap: () => cat.nap(),
+        wake: () => cat.wake(),
       };
     </script>
   </body>

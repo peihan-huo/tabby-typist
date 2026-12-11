@@ -155,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
 
   nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     Task { @MainActor in
-      self.call("tabby.coat(\(self.js(self.coat)))")
+      self.call("tabby.coat(\(self.js(self.coat)), false)")
       self.call("tabby.showKeys(\(self.showKeys))")
       let started = try? await self.web.evaluateJavaScript("typeof window.tabby")
       if (started as? String) != "object" { NSLog("Tabby Typist: the cat page did not start") }
@@ -191,10 +191,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     return (Double((p.x - f.minX) / f.width), Double(1 - (p.y - f.minY) / f.height))
   }
 
+  /// Where the pointer is relative to the cat window ((0,0) top-left, (1,1) bottom-right).
+  private func windowPointer() -> (Double, Double)? {
+    guard !moving, let window else { return nil }
+    let p = NSEvent.mouseLocation
+    let f = window.frame
+    guard f.width > 0, f.height > 0 else { return nil }
+    return (Double((p.x - f.minX) / f.width), Double(1 - (p.y - f.minY) / f.height))
+  }
+
   private func mouse(click: String?) {
     let (x, y) = pointer()
     let c = click.map { js($0) } ?? "null"
-    call("tabby.mouse(\(x), \(y), \(c))")
+    if let (wx, wy) = windowPointer() {
+      call("tabby.mouse(\(x), \(y), \(c), \(wx), \(wy))")
+    } else {
+      call("tabby.mouse(\(x), \(y), \(c))")
+    }
   }
 
   private func token(for e: NSEvent) -> String? {
@@ -237,7 +250,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       lastScroll = now
       mouse(click: "scroll")
     default:
-      guard now.timeIntervalSince(lastMove) > 0.06 else { return }
+      let near = windowPointer().map { abs($0.0 - 0.5) < 1.15 && abs($0.1 - 0.5) < 1.15 } ?? false
+      guard now.timeIntervalSince(lastMove) > (near ? 0.025 : 0.06) else { return }
       lastMove = now
       mouse(click: nil)
     }

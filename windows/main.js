@@ -33,7 +33,10 @@ let settings = { coat: "grey", size: "medium", showKeys: true, position: null };
 
 function loadSettings() {
   try {
-    settings = { ...settings, ...JSON.parse(fs.readFileSync(settingsFile(), "utf8")) };
+    settings = {
+      ...settings,
+      ...JSON.parse(fs.readFileSync(settingsFile(), "utf8")),
+    };
   } catch {
     // First run, or an unreadable file: keep the defaults.
   }
@@ -60,7 +63,10 @@ function catSize() {
 
 function defaultPosition({ width, height }) {
   const area = screen.getPrimaryDisplay().workArea;
-  return { x: area.x + area.width - width - 24, y: area.y + area.height - height - 8 };
+  return {
+    x: area.x + area.width - width - 24,
+    y: area.y + area.height - height - 8,
+  };
 }
 
 /** The saved position, if it is still on some screen. */
@@ -69,7 +75,12 @@ function savedPosition(size) {
   if (!p) return null;
   const onScreen = screen.getAllDisplays().some((d) => {
     const a = d.workArea;
-    return p.x + size.width > a.x && p.x < a.x + a.width && p.y + size.height > a.y && p.y < a.y + a.height;
+    return (
+      p.x + size.width > a.x &&
+      p.x < a.x + a.width &&
+      p.y + size.height > a.y &&
+      p.y < a.y + a.height
+    );
   });
   return onScreen ? p : null;
 }
@@ -79,7 +90,9 @@ function pageHtml() {
   const page = fs.readFileSync(path.join(dir, "pet.html"), "utf8");
   // cat.js is an ES module; drop its `export`s so it runs as a classic script
   // in a page loaded from a string.
-  const cat = fs.readFileSync(path.join(dir, "cat.js"), "utf8").replace(/^export /gm, "");
+  const cat = fs
+    .readFileSync(path.join(dir, "cat.js"), "utf8")
+    .replace(/^export /gm, "");
   return page.replace("/*CAT_JS*/", () => cat);
 }
 
@@ -113,19 +126,22 @@ function createWindow() {
     saveSettings();
   });
   win.webContents.on("did-finish-load", () => {
-    call(`tabby.coat(${JSON.stringify(settings.coat)})`);
+    call(`tabby.coat(${JSON.stringify(settings.coat)}, false)`);
     call(`tabby.showKeys(${settings.showKeys})`);
     win.showInactive();
   });
   win.webContents.on("console-message", (e) => {
-    if (e.level === "warning" || e.level === "error") console.error("Tabby Typist page:", e.message);
+    if (e.level === "warning" || e.level === "error")
+      console.error("Tabby Typist page:", e.message);
   });
   win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(pageHtml()));
 }
 
 function call(script) {
   if (win && !win.isDestroyed()) {
-    win.webContents.executeJavaScript(`window.tabby && ${script}`).catch(() => {});
+    win.webContents
+      .executeJavaScript(`window.tabby && ${script}`)
+      .catch(() => {});
   }
 }
 
@@ -134,7 +150,12 @@ function resize(name) {
   const b = win.getBounds();
   const { width, height } = catSize();
   // Keep the bottom-right corner where it is.
-  win.setBounds({ x: b.x + b.width - width, y: b.y + b.height - height, width, height });
+  win.setBounds({
+    x: b.x + b.width - width,
+    y: b.y + b.height - height,
+    width,
+    height,
+  });
   settings.position = { x: b.x + b.width - width, y: b.y + b.height - height };
   saveSettings();
   buildMenu();
@@ -154,7 +175,9 @@ function setMoving(on) {
 
 // ------------------------------------------------------------------ global input
 
-const keyName = Object.fromEntries(Object.entries(UiohookKey).map(([k, v]) => [v, k]));
+const keyName = Object.fromEntries(
+  Object.entries(UiohookKey).map(([k, v]) => [v, k]),
+);
 const SPECIAL = {
   Space: " ",
   Enter: "Return",
@@ -204,9 +227,24 @@ function pointer() {
   return [(p.x - b.x) / b.width, (p.y - b.y) / b.height];
 }
 
+/** Where the pointer is relative to the cat window ((0,0) top-left, (1,1) bottom-right). */
+function windowPointer() {
+  if (moving || !win || win.isDestroyed()) return null;
+  const p = screen.getCursorScreenPoint();
+  const b = win.getBounds();
+  if (b.width <= 0 || b.height <= 0) return null;
+  return [(p.x - b.x) / b.width, (p.y - b.y) / b.height];
+}
+
 function mouse(click) {
   const [x, y] = pointer();
-  call(`tabby.mouse(${x}, ${y}, ${click ? JSON.stringify(click) : "null"})`);
+  const c = click ? JSON.stringify(click) : "null";
+  const wp = windowPointer();
+  if (wp) {
+    call(`tabby.mouse(${x}, ${y}, ${c}, ${wp[0]}, ${wp[1]})`);
+  } else {
+    call(`tabby.mouse(${x}, ${y}, ${c})`);
+  }
 }
 
 function startInput() {
@@ -222,7 +260,10 @@ function startInput() {
   uIOhook.on("keyup", (e) => down.delete(e.keycode));
   uIOhook.on("mousemove", () => {
     const now = Date.now();
-    if (now - lastMove < 60) return;
+    const wp = windowPointer();
+    const near =
+      wp && Math.abs(wp[0] - 0.5) < 1.15 && Math.abs(wp[1] - 0.5) < 1.15;
+    if (now - lastMove < (near ? 25 : 60)) return;
     lastMove = now;
     mouse(null);
   });
@@ -265,7 +306,10 @@ function buildMenu() {
         click: () => resize(name),
       })),
     },
-    { label: moving ? "Done Moving" : "Move Cat", click: () => setMoving(!moving) },
+    {
+      label: moving ? "Done Moving" : "Move Cat",
+      click: () => setMoving(!moving),
+    },
     {
       label: "Show Typed Letters",
       type: "checkbox",
@@ -289,7 +333,9 @@ function buildMenu() {
 }
 
 function createTray() {
-  const icon = nativeImage.createFromPath(path.join(__dirname, "icon.png")).resize({ width: 16, height: 16 });
+  const icon = nativeImage
+    .createFromPath(path.join(__dirname, "icon.png"))
+    .resize({ width: 16, height: 16 });
   tray = new Tray(icon);
   tray.setToolTip("Tabby Typist");
   tray.on("click", () => tray.popUpContextMenu());
@@ -309,7 +355,10 @@ if (!app.requestSingleInstanceLock()) {
       startInput();
     } catch (e) {
       // Without the hook the cat still sits there; it just can't follow you.
-      console.error("Tabby Typist: could not listen to the keyboard and mouse:", e);
+      console.error(
+        "Tabby Typist: could not listen to the keyboard and mouse:",
+        e,
+      );
     }
   });
   app.on("window-all-closed", (e) => e.preventDefault());
