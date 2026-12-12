@@ -47,6 +47,7 @@
         },
         cursor: (lx, ly) => cat.chaseCursor(lx, ly),
         coat: (id, animate = true) => setCoat(id, animate),
+        mirrored: (on) => setMirrored(Boolean(on)),
         showKeys: (on) => setShowKeyLabels(on),
         nap: () => cat.nap(),
         wake: () => cat.wake(),

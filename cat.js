@@ -2,9 +2,10 @@
 //
 //   const cat = createClackTabby();      // a <canvas> in cat.el
 //   cat.pressKey("a");                   // type a key
-//   cat.useMouse(0.5, 0.5, "left");      // reach for the mouse (x, y in 0..1)
-//   cat.chaseCursor(120, 140);           // follow nearby pointer with its eyes
+//   cat.useMouse(0.5, 0.5, "left");      // slide/click the desk mouse (x, y in 0..1)
+//   cat.chaseCursor(120, 140);           // follow cursor anywhere on screen with its eyes
 //   setCoat("orange");                   // "grey" | "orange" | "black" (confrontation handover)
+//   setMirrored(true);                   // false = Standard (default), true = Mirror My Hands
 //   setShowKeyLabels(false);             // hide the letters in the key bubbles
 //
 // The cat's look follows Clack-Clack (github.com/Chingyim/Clack-Clack).
@@ -47,126 +48,216 @@ export function livePetMode(r) {
   if (action === "mouse_move") return "move";
   return "idle";
 }
+const LOGICAL_W = 440;
+const LOGICAL_H = 392;
+const DEFAULT_HIP_X = 236;
+const BASE_Y = 302;
+const MOUSE_BASE_Y = 329;
 const KB_TOP_Y = 311;
 const KB_BOT_Y = 363;
-const KB_TOP_L = 126;
-const KB_TOP_R = 388;
-const KB_BOT_L = 110;
-const KB_BOT_R = 404;
-function rowSpan(t) {
+
+/** Dual-orientation desk geometry:
+ *  - `mirrored = false` ("Standard", default): cat-perspective keyboard on the right, mouse on the left.
+ *  - `mirrored = true` ("Mirror My Hands"): human-perspective keyboard on the left (left-hand keys -> left paw,
+ *    right-hand keys -> right paw) and wireless mouse on the right. */
+export function deskLayout(mirrored = false) {
+  if (mirrored) {
+    return {
+      hipX: 204,
+      tailDir: -1,
+      mouseBaseX: 354,
+      mouseTilt: -0.28,
+      leftClickX: -24,
+      rightClickX: 0,
+      kbTopL: 52,
+      kbTopR: 314,
+      kbBotL: 36,
+      kbBotR: 330,
+      restPawL: { x: 181, y: 308 },
+      restPawR: { x: 235, y: 308 },
+      sleepPawLX: 192,
+      sleepPawRX: 226,
+      sleepShLX: 190,
+      sleepShRX: 230,
+      bubbleLX: 128,
+      bubbleLSpan: 36,
+      bubbleLVX: -18,
+      bubbleRX: 246,
+      bubbleRSpan: 26,
+      bubbleRVX: 10,
+      splitX: 173,
+    };
+  }
+  return {
+    hipX: DEFAULT_HIP_X,
+    tailDir: 1,
+    mouseBaseX: 86,
+    mouseTilt: 0.28,
+    leftClickX: 0,
+    rightClickX: -24,
+    kbTopL: 126,
+    kbTopR: 388,
+    kbBotL: 110,
+    kbBotR: 404,
+    restPawL: { x: 205, y: 308 },
+    restPawR: { x: 259, y: 308 },
+    sleepPawLX: 214,
+    sleepPawRX: 248,
+    sleepShLX: 210,
+    sleepShRX: 250,
+    bubbleLX: 194,
+    bubbleLSpan: 26,
+    bubbleLVX: -10,
+    bubbleRX: 312,
+    bubbleRSpan: 36,
+    bubbleRVX: 18,
+    splitX: 267,
+  };
+}
+
+function rowSpan(layout, t) {
   const y = KB_TOP_Y + (KB_BOT_Y - KB_TOP_Y) * t;
-  const l = KB_TOP_L + (KB_BOT_L - KB_TOP_L) * t;
-  const r = KB_TOP_R + (KB_BOT_R - KB_TOP_R) * t;
+  const l = layout.kbTopL + (layout.kbBotL - layout.kbTopL) * t;
+  const r = layout.kbTopR + (layout.kbBotR - layout.kbTopR) * t;
   return [l, r, y];
 }
+
 const RAW_ROWS = [
-  // Row 0 (closest to cat): modifiers + wide spacebar
+  // Row 0 (closest to cat): arrows, modifiers + wide spacebar (cat's perspective)
   [
-    { id: "left", label: "←", w: 1.1, kind: "mod" },
-    { id: "up", label: "↑", w: 1.1, kind: "mod" },
-    { id: "right", label: "→", w: 1.1, kind: "mod" },
-    { id: "ctrl", label: "ctrl", w: 1.3, kind: "mod" },
-    { id: "alt", label: "⌥", w: 1.2, kind: "mod" },
-    { id: "cmd", label: "⌘", w: 1.3, kind: "mod" },
-    { id: "space", label: "␣", w: 5.6, kind: "alpha" },
-    { id: "rcmd", label: "⌘", w: 1.3, kind: "mod" },
-    { id: "ralt", label: "⌥", w: 1.2, kind: "mod" },
+    { id: "left", label: "←", w: 1.1, kind: "mod", hand: "R" },
+    { id: "up", label: "↑", w: 1.1, kind: "mod", hand: "R" },
+    { id: "right", label: "→", w: 1.1, kind: "mod", hand: "R" },
+    { id: "ralt", label: "⌥", w: 1.2, kind: "mod", hand: "R" },
+    { id: "rcmd", label: "⌘", w: 1.3, kind: "mod", hand: "R" },
+    { id: "space", label: "␣", w: 5.6, kind: "alpha", hand: "space" },
+    { id: "cmd", label: "⌘", w: 1.3, kind: "mod", hand: "L" },
+    { id: "alt", label: "⌥", w: 1.2, kind: "mod", hand: "L" },
+    { id: "ctrl", label: "ctrl", w: 1.3, kind: "mod", hand: "L" },
   ],
   // Row 1: Shift + /..Z
   [
-    { id: "rshift", label: "⇧", w: 2.2, kind: "mod" },
-    { id: "/", label: "/", w: 1 },
-    { id: ".", label: ".", w: 1 },
-    { id: ",", label: ",", w: 1 },
-    { id: "m", label: "M", w: 1 },
-    { id: "n", label: "N", w: 1 },
-    { id: "b", label: "B", w: 1 },
-    { id: "v", label: "V", w: 1 },
-    { id: "c", label: "C", w: 1 },
-    { id: "x", label: "X", w: 1 },
-    { id: "z", label: "Z", w: 1 },
-    { id: "shift", label: "⇧", w: 2.0, kind: "mod" },
+    { id: "rshift", label: "⇧", w: 2.2, kind: "mod", hand: "R" },
+    { id: "/", label: "/", w: 1, hand: "R" },
+    { id: ".", label: ".", w: 1, hand: "R" },
+    { id: ",", label: ",", w: 1, hand: "R" },
+    { id: "m", label: "M", w: 1, hand: "R" },
+    { id: "n", label: "N", w: 1, hand: "R" },
+    { id: "b", label: "B", w: 1, hand: "L" },
+    { id: "v", label: "V", w: 1, hand: "L" },
+    { id: "c", label: "C", w: 1, hand: "L" },
+    { id: "x", label: "X", w: 1, hand: "L" },
+    { id: "z", label: "Z", w: 1, hand: "L" },
+    { id: "shift", label: "⇧", w: 2.0, kind: "mod", hand: "L" },
   ],
   // Row 2: Amber Enter + home row
   [
-    { id: "enter", label: "⏎", w: 2.2, kind: "accent" },
-    { id: "'", label: "'", w: 1 },
-    { id: ";", label: ";", w: 1 },
-    { id: "l", label: "L", w: 1 },
-    { id: "k", label: "K", w: 1 },
-    { id: "j", label: "J", w: 1 },
-    { id: "h", label: "H", w: 1 },
-    { id: "g", label: "G", w: 1 },
-    { id: "f", label: "F", w: 1 },
-    { id: "d", label: "D", w: 1 },
-    { id: "s", label: "S", w: 1 },
-    { id: "a", label: "A", w: 1 },
-    { id: "caps", label: "⇪", w: 1.7, kind: "mod" },
+    { id: "enter", label: "⏎", w: 2.2, kind: "accent", hand: "R" },
+    { id: "'", label: "'", w: 1, hand: "R" },
+    { id: ";", label: ";", w: 1, hand: "R" },
+    { id: "l", label: "L", w: 1, hand: "R" },
+    { id: "k", label: "K", w: 1, hand: "R" },
+    { id: "j", label: "J", w: 1, hand: "R" },
+    { id: "h", label: "H", w: 1, hand: "R" },
+    { id: "g", label: "G", w: 1, hand: "L" },
+    { id: "f", label: "F", w: 1, hand: "L" },
+    { id: "d", label: "D", w: 1, hand: "L" },
+    { id: "s", label: "S", w: 1, hand: "L" },
+    { id: "a", label: "A", w: 1, hand: "L" },
+    { id: "caps", label: "⇪", w: 1.7, kind: "mod", hand: "L" },
   ],
   // Row 3: QWERTY row
   [
-    { id: "\\", label: "\\", w: 1.4, kind: "mod" },
-    { id: "]", label: "]", w: 1 },
-    { id: "[", label: "[", w: 1 },
-    { id: "p", label: "P", w: 1 },
-    { id: "o", label: "O", w: 1 },
-    { id: "i", label: "I", w: 1 },
-    { id: "u", label: "U", w: 1 },
-    { id: "y", label: "Y", w: 1 },
-    { id: "t", label: "T", w: 1 },
-    { id: "r", label: "R", w: 1 },
-    { id: "e", label: "E", w: 1 },
-    { id: "w", label: "W", w: 1 },
-    { id: "q", label: "Q", w: 1 },
-    { id: "tab", label: "⇥", w: 1.5, kind: "mod" },
+    { id: "\\", label: "\\", w: 1.4, kind: "mod", hand: "R" },
+    { id: "]", label: "]", w: 1, hand: "R" },
+    { id: "[", label: "[", w: 1, hand: "R" },
+    { id: "p", label: "P", w: 1, hand: "R" },
+    { id: "o", label: "O", w: 1, hand: "R" },
+    { id: "i", label: "I", w: 1, hand: "R" },
+    { id: "u", label: "U", w: 1, hand: "R" },
+    { id: "y", label: "Y", w: 1, hand: "R" },
+    { id: "t", label: "T", w: 1, hand: "L" },
+    { id: "r", label: "R", w: 1, hand: "L" },
+    { id: "e", label: "E", w: 1, hand: "L" },
+    { id: "w", label: "W", w: 1, hand: "L" },
+    { id: "q", label: "Q", w: 1, hand: "L" },
+    { id: "tab", label: "⇥", w: 1.5, kind: "mod", hand: "L" },
   ],
   // Row 4 (front edge): Backspace + 0..1 + Amber Esc
   [
-    { id: "backspace", label: "⌫", w: 1.8, kind: "mod" },
-    { id: "=", label: "=", w: 1 },
-    { id: "-", label: "-", w: 1 },
-    { id: "0", label: "0", w: 1 },
-    { id: "9", label: "9", w: 1 },
-    { id: "8", label: "8", w: 1 },
-    { id: "7", label: "7", w: 1 },
-    { id: "6", label: "6", w: 1 },
-    { id: "5", label: "5", w: 1 },
-    { id: "4", label: "4", w: 1 },
-    { id: "3", label: "3", w: 1 },
-    { id: "2", label: "2", w: 1 },
-    { id: "1", label: "1", w: 1 },
-    { id: "esc", label: "esc", w: 1.3, kind: "accent" },
+    { id: "backspace", label: "⌫", w: 1.8, kind: "mod", hand: "R" },
+    { id: "=", label: "=", w: 1, hand: "R" },
+    { id: "-", label: "-", w: 1, hand: "R" },
+    { id: "0", label: "0", w: 1, hand: "R" },
+    { id: "9", label: "9", w: 1, hand: "R" },
+    { id: "8", label: "8", w: 1, hand: "R" },
+    { id: "7", label: "7", w: 1, hand: "R" },
+    { id: "6", label: "6", w: 1, hand: "R" },
+    { id: "5", label: "5", w: 1, hand: "L" },
+    { id: "4", label: "4", w: 1, hand: "L" },
+    { id: "3", label: "3", w: 1, hand: "L" },
+    { id: "2", label: "2", w: 1, hand: "L" },
+    { id: "1", label: "1", w: 1, hand: "L" },
+    { id: "esc", label: "esc", w: 1.3, kind: "accent", hand: "L" },
   ],
 ];
-export const KEYCAPS = [];
-const KEY_MAP = new Map();
-RAW_ROWS.forEach((row, rIdx) => {
-  const total = row.reduce((acc, k) => acc + k.w, 0);
-  const tMid = (rIdx + 0.5) / RAW_ROWS.length;
-  const [l, r, cy] = rowSpan(tMid);
-  let cur = 0;
-  for (const k of row) {
-    const u0 = cur / total;
-    const u1 = (cur + k.w) / total;
-    cur += k.w;
-    const cx = l + (r - l) * ((u0 + u1) * 0.5);
-    const cap = {
-      id: k.id,
-      label: k.label,
-      row: rIdx,
-      u0,
-      u1,
-      kind: k.kind ?? "alpha",
-      cx,
-      cy,
-    };
-    KEYCAPS.push(cap);
-    KEY_MAP.set(k.id, cap);
-  }
-});
+
+const MIRRORED_ROW_0 = [
+  { id: "ctrl", label: "ctrl", w: 1.3, kind: "mod", hand: "L" },
+  { id: "alt", label: "⌥", w: 1.2, kind: "mod", hand: "L" },
+  { id: "cmd", label: "⌘", w: 1.3, kind: "mod", hand: "L" },
+  { id: "space", label: "␣", w: 5.6, kind: "alpha", hand: "space" },
+  { id: "rcmd", label: "⌘", w: 1.3, kind: "mod", hand: "R" },
+  { id: "ralt", label: "⌥", w: 1.2, kind: "mod", hand: "R" },
+  { id: "left", label: "←", w: 1.1, kind: "mod", hand: "R" },
+  { id: "up", label: "↑", w: 1.1, kind: "mod", hand: "R" },
+  { id: "right", label: "→", w: 1.1, kind: "mod", hand: "R" },
+];
+
+function buildKeycaps(mirrored = false) {
+  const layout = deskLayout(mirrored);
+  const keycaps = [];
+  const keyMap = new Map();
+  RAW_ROWS.forEach((raw, rIdx) => {
+    const row = mirrored
+      ? rIdx === 0
+        ? MIRRORED_ROW_0
+        : [...raw].reverse()
+      : raw;
+    const total = row.reduce((acc, k) => acc + k.w, 0);
+    const tMid = (rIdx + 0.5) / RAW_ROWS.length;
+    const [l, r, cy] = rowSpan(layout, tMid);
+    let cur = 0;
+    for (const k of row) {
+      const u0 = cur / total;
+      const u1 = (cur + k.w) / total;
+      cur += k.w;
+      const cx = l + (r - l) * ((u0 + u1) * 0.5);
+      const cap = {
+        id: k.id,
+        label: k.label,
+        row: rIdx,
+        u0,
+        u1,
+        kind: k.kind ?? "alpha",
+        hand: k.hand,
+        cx,
+        cy,
+      };
+      keycaps.push(cap);
+      keyMap.set(k.id, cap);
+    }
+  });
+  return { keycaps, keyMap };
+}
+
+const STANDARD_KEYS = buildKeycaps(false);
+const MIRRORED_KEYS = buildKeycaps(true);
+export const KEYCAPS = STANDARD_KEYS.keycaps;
+
 /** The keycap with this id; ids come from RAW_ROWS above. */
-function key(id) {
-  const cap = KEY_MAP.get(id);
+function key(id, keyMap = STANDARD_KEYS.keyMap) {
+  const cap = keyMap.get(id);
   if (!cap) throw new Error(`no keycap ${id}`);
   return cap;
 }
@@ -193,46 +284,54 @@ const SHIFTED = {
   "?": "/",
 };
 /** Maps a typed character or key combo token to a KeyCap on the keyboard. */
-export function keyForToken(token) {
+export function keyForToken(token, keyMap = STANDARD_KEYS.keyMap) {
   const t = token.trim().toLowerCase();
-  if (!t || t === " ") return key("space");
-  if (t === "return" || t === "enter" || t === "\n") return key("enter");
-  if (t === "escape" || t === "esc") return key("esc");
-  if (t === "tab" || t === "\t") return key("tab");
-  if (t === "backspace" || t === "delete") return key("backspace");
-  if (t.includes("ctrl") || t.includes("control")) return key("ctrl");
+  if (!t || t === " " || t === "space") return key("space", keyMap);
+  if (t === "return" || t === "enter" || t === "\n") return key("enter", keyMap);
+  if (t === "escape" || t === "esc") return key("esc", keyMap);
+  if (t === "tab" || t === "\t") return key("tab", keyMap);
+  if (t === "backspace" || t === "delete") return key("backspace", keyMap);
+  if (t === "caps" || t === "capslock") return key("caps", keyMap);
+  if (t === "rshift" || t === "shiftright") return key("rshift", keyMap);
+  if (t.includes("shift")) return key("shift", keyMap);
+  if (t === "rcmd" || t === "metaright" || t === "osright")
+    return key("rcmd", keyMap);
+  if (
+    t === "ralt" ||
+    t === "altright" ||
+    t === "rctrl" ||
+    t === "controlright"
+  )
+    return key("ralt", keyMap);
+  if (t.includes("ctrl") || t.includes("control")) return key("ctrl", keyMap);
+  if (t === "alt" || t === "altleft" || t === "option") return key("alt", keyMap);
   if (
     t.includes("alt") ||
     t.includes("meta") ||
     t.includes("super") ||
     t.includes("cmd")
   )
-    return key("cmd");
-  if (t.includes("shift")) return key("shift");
-  if (t.includes("left")) return key("left");
-  if (t.includes("right")) return key("right");
-  if (t.includes("up") || t.includes("down")) return key("up");
+    return key("cmd", keyMap);
+  if (t.includes("left")) return key("left", keyMap);
+  if (t.includes("right")) return key("right", keyMap);
+  if (t.includes("up") || t.includes("down")) return key("up", keyMap);
   const mapped = SHIFTED[t] ?? t[0];
-  return KEY_MAP.get(mapped) ?? key("f");
+  return keyMap.get(mapped) ?? key("f", keyMap);
 }
 /** Sequence of KeyCaps to strike for a typing or key-combo action. */
-export function keysForInput(input) {
+export function keysForInput(input, keyMap = STANDARD_KEYS.keyMap) {
   const raw = input.text ?? "";
   if (input.action === "key") {
     const parts = raw.split("+").filter(Boolean);
-    return parts.length ? parts.map(keyForToken) : [key("enter")];
+    return parts.length
+      ? parts.map((p) => keyForToken(p, keyMap))
+      : [key("enter", keyMap)];
   }
   const chars = [...raw.slice(0, 18)];
-  return chars.length ? chars.map(keyForToken) : [key("f"), key("j")];
+  return chars.length
+    ? chars.map((p) => keyForToken(p, keyMap))
+    : [key("f", keyMap), key("j", keyMap)];
 }
-const LOGICAL_W = 440;
-const LOGICAL_H = 392;
-const HIP_X = 236;
-const BASE_Y = 302;
-const MOUSE_BASE_X = 86;
-const MOUSE_BASE_Y = 329;
-const REST_PAW_L = { x: 205, y: 308 };
-const REST_PAW_R = { x: 259, y: 308 };
 function lerp(a, b, t) {
   return a + (b - a) * t;
 }
@@ -257,7 +356,7 @@ function poofWave(t0, t1, t) {
   return smoothstep(0, 0.72, u) * 1.1 - smoothstep(0.68, 1, u) * 0.1;
 }
 /** Pure continuous timeline pose for the coat-switch confrontation at `elapsedMs`. */
-export function handoverPose(elapsedMs) {
+export function handoverPose(elapsedMs, hipX = DEFAULT_HIP_X) {
   if (elapsedMs < 0 || elapsedMs >= HANDOVER_MS) return null;
   const t = elapsedMs / 1000;
   const leftStandX = MEET_X - FOREHEAD_REACH;
@@ -287,7 +386,7 @@ export function handoverPose(elapsedMs) {
       },
       outgoing: {
         visible: true,
-        x: HIP_X,
+        x: hipX,
         stand: 0,
         facing: -0.14 * look,
         headFacing: -0.58 * look,
@@ -337,7 +436,7 @@ export function handoverPose(elapsedMs) {
       },
       outgoing: {
         visible: true,
-        x: lerp(HIP_X, rightStandX, rise) + surge,
+        x: lerp(hipX, rightStandX, rise) + surge,
         stand: rise,
         facing: lerp(-0.14, -1, rise),
         headFacing: lerp(-0.58, -1, outHead),
@@ -371,7 +470,7 @@ export function handoverPose(elapsedMs) {
       arch: Math.max(inArch, outArch),
       incoming: {
         visible: true,
-        x: lerp(leftStandX, HIP_X, inWalkP),
+        x: lerp(leftStandX, hipX, inWalkP),
         stand: 1,
         facing: 1,
         headFacing: 1,
@@ -412,7 +511,7 @@ export function handoverPose(elapsedMs) {
     arch: 0,
     incoming: {
       visible: true,
-      x: HIP_X,
+      x: hipX,
       stand: 1 - bodySit,
       facing: 1 - bodySit,
       headFacing: 1 - headSit,
@@ -454,29 +553,35 @@ export function idleSleepTarget(idleMs, delayMs = DEFAULT_NAP_MS) {
   return { drowsy: 1, sleeping: true };
 }
 const CHASE_CENTER_Y = 184;
-/** True when a pointer at `(lx, ly)` in `440x392` logical space is close enough for
- * the cat to watch and follow the cursor directly with its eyes. */
-export function isCursorNearCat(lx, ly, currentlyChasing = false) {
+/** True when a pointer at `(lx, ly)` in `440x392` logical space is close to the cat
+ * (dilates pupils further as the pointer approaches). */
+export function isCursorNearCat(
+  lx,
+  ly,
+  currentlyChasing = false,
+  hipX = DEFAULT_HIP_X,
+) {
   const rx = currentlyChasing ? 312 : 272;
   const ry = currentlyChasing ? 268 : 232;
-  const dx = (lx - HIP_X) / rx;
+  const dx = (lx - hipX) / rx;
   const dy = (ly - CHASE_CENTER_Y) / ry;
   return dx * dx + dy * dy <= 1;
 }
-/** Smooth per-eye 2D binocular gaze offsets tracking a nearby pointer at `(lx, ly)`
- * without moving the cat's arms or body. */
-export function chasePose(lx, ly, headX = HIP_X, headY = 104) {
-  const d = Math.hypot((lx - HIP_X) / 312, (ly - CHASE_CENTER_Y) / 268);
-  const engage = clamp(1.12 - d * 0.34, 0.55, 1);
+/** Smooth per-eye 2D binocular gaze offsets tracking a pointer at `(lx, ly)`
+ * anywhere on screen without moving the cat's arms or body. */
+export function chasePose(lx, ly, headX = DEFAULT_HIP_X, headY = 104) {
+  const d = Math.hypot((lx - headX) / 312, (ly - CHASE_CENTER_Y) / 268);
+  const dilate = clamp(1.12 - d * 0.34, 0, 1);
+  const engage = 1;
   const eyeFor = (s) => {
     const dx = lx - (headX + s * 22);
     const dy = ly - (headY + 1);
     const scale = 1 / Math.hypot(Math.hypot(dx, dy), 64);
     return {
       px: dx * scale * 6.8,
-      py: dy * scale * 4.5,
-      rx: lerp(5, 6.2, engage),
-      ry: lerp(10, 9.5, engage),
+      py: dy * scale * 4.6,
+      rx: lerp(5, 6.2, dilate),
+      ry: lerp(10, 9.5, dilate),
     };
   };
   return {
@@ -536,6 +641,7 @@ export const COATS = [
   },
 ];
 const COAT_KEY = "cu-tabby-coat";
+const MIRROR_KEY = "cu-tabby-mirror";
 /** The coat with this id, or the grey tabby. */
 export function coatById(id) {
   return COATS.find((c) => c.id === id) ?? COATS[0];
@@ -547,15 +653,47 @@ function loadCoat() {
     return COATS[0];
   }
 }
+function loadMirrored() {
+  try {
+    return globalThis.localStorage?.getItem(MIRROR_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 let activeCoat = loadCoat();
+let activeMirrored = loadMirrored();
 let showKeyLabels = true;
 let napDelayMs = DEFAULT_NAP_MS;
 const liveAvatars = new Set();
 const pickerButtons = new Set();
+const orientationButtons = new Set();
 const coatListeners = new Set();
+const mirrorListeners = new Set();
 /** The coat every cat on the page is drawn in. */
 export function currentCoat() {
   return activeCoat;
+}
+/** True when "Mirror My Hands" orientation is active (false = "Standard" default). */
+export function isMirrored() {
+  return activeMirrored;
+}
+/** Switches between "Standard" (`false`, default) and "Mirror My Hands" (`true`) orientation. */
+export function setMirrored(on) {
+  const next = Boolean(on);
+  activeMirrored = next;
+  try {
+    globalThis.localStorage?.setItem(MIRROR_KEY, next ? "1" : "0");
+  } catch {
+    // Storage may be off; the choice then lasts for this page only.
+  }
+  for (const b of orientationButtons) {
+    if (!b.isConnected) orientationButtons.delete(b);
+    b.setAttribute(
+      "aria-pressed",
+      String((b.dataset.mirror === "1") === activeMirrored),
+    );
+  }
+  for (const fn of mirrorListeners) fn(activeMirrored);
 }
 /** Shows or hides the typed letters in the key bubbles (the cat still types). */
 export function setShowKeyLabels(on) {
@@ -797,7 +935,7 @@ function drawFace(
 }
 /** Head, neck and sitting body as one outline (no seam at the neck), in fur
  * with tabby stripes along the flanks. */
-function drawBody(ctx, c, hx, hy, tilt) {
+function drawBody(ctx, c, hx, hy, tilt, hipX = DEFAULT_HIP_X) {
   const cos = Math.cos(tilt);
   const sin = Math.sin(tilt);
   const hp = (lx, ly) => [hx + lx * cos - ly * sin, hy + lx * sin + ly * cos];
@@ -820,18 +958,18 @@ function drawBody(ctx, c, hx, hy, tilt) {
     ctx.bezierCurveTo(c1RX, c1RY, c2RX, c2RY, chRX, chRY);
     ctx.bezierCurveTo(j1RX, j1RY, j2RX, j2RY, nRX, nRY);
     ctx.bezierCurveTo(
-      lerp(nRX, HIP_X + 78, 0.45),
+      lerp(nRX, hipX + 78, 0.45),
       nRY + 52,
-      HIP_X + 86,
+      hipX + 86,
       250,
-      HIP_X + 58,
+      hipX + 58,
       BASE_Y - 3,
     );
-    ctx.quadraticCurveTo(HIP_X, BASE_Y + 3, HIP_X - 58, BASE_Y - 3);
+    ctx.quadraticCurveTo(hipX, BASE_Y + 3, hipX - 58, BASE_Y - 3);
     ctx.bezierCurveTo(
-      HIP_X - 86,
+      hipX - 86,
       250,
-      lerp(nLX, HIP_X - 78, 0.45),
+      lerp(nLX, hipX - 78, 0.45),
       nLY + 52,
       nLX,
       nLY,
@@ -852,7 +990,7 @@ function drawBody(ctx, c, hx, hy, tilt) {
   shade.addColorStop(0, "rgba(0, 0, 0, 0)");
   shade.addColorStop(1, "rgba(0, 0, 0, 0.15)");
   ctx.fillStyle = shade;
-  ctx.fillRect(HIP_X - 120, 185, 240, BASE_Y - 180);
+  ctx.fillRect(hipX - 120, 185, 240, BASE_Y - 180);
   // Mackerel stripes along each flank.
   ctx.fillStyle = c.stripe;
   for (const s of [-1, 1]) {
@@ -862,7 +1000,7 @@ function drawBody(ctx, c, hx, hy, tilt) {
       [248, 30],
       [272, 24],
     ]) {
-      const edge = HIP_X + s * 84;
+      const edge = hipX + s * 84;
       ctx.beginPath();
       ctx.moveTo(edge, yy - 5);
       ctx.quadraticCurveTo(
@@ -1002,18 +1140,19 @@ function drawForeleg(ctx, c, sx, sy, px, py, side, W = 24) {
   const [, , ux, uy] = quadAt(sx, sy, cx, cy, px, py, 1);
   drawPaw(ctx, c, px + ux * 3, py + uy * 3, ux, uy);
 }
-/** The striped tail curling out behind the right hip (tucks low when napping). */
-function drawTail(ctx, c, now, sleepAmt = 0, breath = 0) {
+/** The striped tail curling out behind the outer hip (tucks low when napping). */
+function drawTail(ctx, c, layout, now, sleepAmt = 0, breath = 0) {
   const calm = 1 - sleepAmt * 0.86;
   const sway = Math.sin(now * 0.003) * 10 * calm;
   const tip = Math.sin(now * 0.003 - 0.9) * 13 * calm;
-  const x0 = HIP_X + lerp(58, 60, sleepAmt);
+  const d = layout.tailDir;
+  const x0 = layout.hipX + d * lerp(58, 60, sleepAmt);
   const y0 = lerp(277, 286, sleepAmt);
-  const x3 = HIP_X + lerp(154, 144, sleepAmt);
+  const x3 = layout.hipX + d * lerp(154, 144, sleepAmt);
   const y3 = lerp(222 + tip, 281 + breath * 1.4, sleepAmt);
-  const c1x = HIP_X + lerp(102, 92, sleepAmt);
+  const c1x = layout.hipX + d * lerp(102, 92, sleepAmt);
   const c1y = lerp(286 + sway * 0.3, 296, sleepAmt);
-  const c2x = HIP_X + lerp(104, 120, sleepAmt);
+  const c2x = layout.hipX + d * lerp(104, 120, sleepAmt);
   const c2y = lerp(214 + sway, 294 + breath, sleepAmt);
   const path = () => {
     ctx.beginPath();
@@ -1062,16 +1201,16 @@ function drawTail(ctx, c, now, sleepAmt = 0, breath = 0) {
 }
 /** Rounded sleeping loaf back behind the lowered head as `sleepAmt` goes 0 -> 1.
  * Uses smooth cubic shoulders so `sleepAmt -> 0` matches `drawBody` with zero corner pop. */
-function drawSleepingTorso(ctx, c, hx, hy, tilt, sleepAmt, breath) {
+function drawSleepingTorso(ctx, c, hipX, hx, hy, tilt, sleepAmt, breath) {
   const cos = Math.cos(tilt);
   const sin = Math.sin(tilt);
   const nRX = hx + 42 * cos - 49 * sin;
   const nRY = hy + 42 * sin + 49 * cos;
   const nLX = hx - 42 * cos - 49 * sin;
   const nLY = hy - 42 * sin + 49 * cos;
-  const topLX = lerp(nLX, HIP_X - 66, sleepAmt);
+  const topLX = lerp(nLX, hipX - 66, sleepAmt);
   const topLY = lerp(nLY, 214 + breath * 2, sleepAmt);
-  const topRX = lerp(nRX, HIP_X + 68, sleepAmt);
+  const topRX = lerp(nRX, hipX + 68, sleepAmt);
   const topRY = lerp(nRY, 214 + breath * 2, sleepAmt);
   const domeY = lerp(hy + 12, 174 + breath * 2.4, sleepAmt);
   const flankW = lerp(86, 94 + breath * 1.6, sleepAmt);
@@ -1080,26 +1219,26 @@ function drawSleepingTorso(ctx, c, hx, hy, tilt, sleepAmt, breath) {
     ctx.beginPath();
     ctx.moveTo(topLX, topLY);
     ctx.bezierCurveTo(
-      lerp(topLX, HIP_X - 42, sleepAmt),
+      lerp(topLX, hipX - 42, sleepAmt),
       domeY,
-      lerp(topRX, HIP_X + 46, sleepAmt),
+      lerp(topRX, hipX + 46, sleepAmt),
       domeY,
       topRX,
       topRY,
     );
     ctx.bezierCurveTo(
-      lerp(topRX, HIP_X + flankW - 6, 0.45),
+      lerp(topRX, hipX + flankW - 6, 0.45),
       lerp(topRY + 52, 238, sleepAmt),
-      HIP_X + flankW,
+      hipX + flankW,
       lerp(250, 258, sleepAmt),
-      HIP_X + baseW,
+      hipX + baseW,
       BASE_Y - 3,
     );
-    ctx.quadraticCurveTo(HIP_X, BASE_Y + 3, HIP_X - baseW, BASE_Y - 3);
+    ctx.quadraticCurveTo(hipX, BASE_Y + 3, hipX - baseW, BASE_Y - 3);
     ctx.bezierCurveTo(
-      HIP_X - flankW,
+      hipX - flankW,
       lerp(250, 258, sleepAmt),
-      lerp(topLX, HIP_X - flankW + 6, 0.45),
+      lerp(topLX, hipX - flankW + 6, 0.45),
       lerp(topLY + 52, 238, sleepAmt),
       topLX,
       topLY,
@@ -1117,7 +1256,7 @@ function drawSleepingTorso(ctx, c, hx, hy, tilt, sleepAmt, breath) {
   shade.addColorStop(0, "rgba(0, 0, 0, 0)");
   shade.addColorStop(1, "rgba(0, 0, 0, 0.15)");
   ctx.fillStyle = shade;
-  ctx.fillRect(HIP_X - 125, shadeTop, 250, BASE_Y - shadeTop + 10);
+  ctx.fillRect(hipX - 125, shadeTop, 250, BASE_Y - shadeTop + 10);
   ctx.fillStyle = c.stripe;
   for (const s of [-1, 1]) {
     for (const [yy, len] of [
@@ -1126,7 +1265,7 @@ function drawSleepingTorso(ctx, c, hx, hy, tilt, sleepAmt, breath) {
       [lerp(248, 250, sleepAmt), 30],
       [lerp(272, 274, sleepAmt), 24],
     ]) {
-      const edge = HIP_X + s * (flankW - 2);
+      const edge = hipX + s * (flankW - 2);
       ctx.beginPath();
       ctx.moveTo(edge, yy - 5);
       ctx.quadraticCurveTo(
@@ -1500,7 +1639,7 @@ function morphHeadPath(ctx, hf, ruff = 0) {
 /** Draws a cat continuously interpolated across sitting (`stand=0`) <-> 4-legged (`stand=1`),
  * facing left (`-1`) <-> front (`0`) <-> right (`+1`), with per-cat `arch` and `scowl`.
  * Returns an optional foreleg overlay callback when `stand < 0.35` so sitting paws overhang the keyboard. */
-function drawMorphCat(ctx, c, pose, now, blink, twitch) {
+function drawMorphCat(ctx, c, layout, pose, now, blink, twitch) {
   if (!pose.visible) return null;
   const cx = pose.x;
   const stand = clamp(pose.stand, 0, 1);
@@ -1562,16 +1701,21 @@ function drawMorphCat(ctx, c, pose, now, blink, twitch) {
     stand;
   const turnDip =
     (Math.sin(stand * Math.PI) * 96 + (1 - af) * stand * 62) * (1 - arch * 0.7);
-  const tx0 = cx + lerp(58, -f * lerp(48, 42, arch), stand);
+  const td = layout.tailDir;
+  const tx0 = cx + lerp(58 * td, -f * lerp(48, 42, arch), stand);
   const ty0 = BASE_Y + lerp(-25, lerp(-106, -122, arch), stand) + bodyBob;
-  const tc1x = cx + lerp(102, -f * lerp(82, 72, arch), stand);
+  const tc1x = cx + lerp(102 * td, -f * lerp(82, 72, arch), stand);
   const tc1y =
     BASE_Y +
     lerp(-16 + sway * 0.3, lerp(-154, -182, arch), stand) +
     turnDip * 0.45;
   const tc2x =
     cx +
-    lerp(104, -f * (lerp(84, 75, arch) + clamp(tailFluff, 0, 1) * 2), stand);
+    lerp(
+      104 * td,
+      -f * (lerp(84, 75, arch) + clamp(tailFluff, 0, 1) * 2),
+      stand,
+    );
   const tc2y =
     BASE_Y + lerp(-88 + sway, lerp(-216, -248, arch), stand) + turnDip * 0.88;
   const bristleTremor =
@@ -1579,7 +1723,7 @@ function drawMorphCat(ctx, c, pose, now, blink, twitch) {
   const tx3 =
     cx +
     lerp(
-      154,
+      154 * td,
       -f * (lerp(58, 52, arch) + clamp(tailFluff, 0, 1) * 7) +
         standTwitch +
         bristleTremor,
@@ -1879,7 +2023,7 @@ function drawMorphCat(ctx, c, pose, now, blink, twitch) {
   const foreLegs = [-1, 1].map((s) => {
     const isFar = s * f > 0.12;
     const sideSpread = s * (1 - af);
-    const sitRest = s === -1 ? REST_PAW_L : REST_PAW_R;
+    const sitRest = s === -1 ? layout.restPawL : layout.restPawR;
     const legPhase = pose.walkPhase - 1.3 + (isFar ? Math.PI : 0);
     const g = catStride(legPhase, pose.walkAmp * stand, f);
     const sx = lerp(
@@ -1897,7 +2041,7 @@ function drawMorphCat(ctx, c, pose, now, blink, twitch) {
       ) +
       bodyBob * stand;
     const px = lerp(
-      sitRest.x - HIP_X + cx,
+      sitRest.x - layout.hipX + cx,
       cx +
         f * (isFar ? lerp(46, 48, arch) : lerp(33, 38, arch)) +
         sideSpread * 24 +
@@ -2719,8 +2863,8 @@ function drawMorphCat(ctx, c, pose, now, blink, twitch) {
   return stand < 0.35 ? drawNearForelegs : null;
 }
 /** Hind paws tucked at the base of the body. */
-function drawHindPaws(ctx, c) {
-  for (const x of [HIP_X - 49, HIP_X + 49]) {
+function drawHindPaws(ctx, c, hipX = DEFAULT_HIP_X) {
+  for (const x of [hipX - 49, hipX + 49]) {
     ctx.beginPath();
     ctx.ellipse(x, BASE_Y - 2, 13.5, 9.5, 0, 0, Math.PI * 2);
     ctx.fillStyle = c.paw;
@@ -2731,18 +2875,26 @@ function drawHindPaws(ctx, c) {
   }
 }
 /** Draws the 3D perspective mechanical keyboard with depressing keycaps. */
-function drawKeyboard(ctx, pressed, now) {
+function drawKeyboard(ctx, layout, keycaps, pressed, now) {
   ctx.save();
   ctx.fillStyle = "rgba(0, 0, 0, 0.22)";
   ctx.beginPath();
-  ctx.ellipse(257, 373, 154, 9, 0, 0, Math.PI * 2);
+  ctx.ellipse(
+    (layout.kbBotL + layout.kbBotR) * 0.5,
+    373,
+    154,
+    9,
+    0,
+    0,
+    Math.PI * 2,
+  );
   ctx.fill();
   const padT = 5;
   const padB = 7;
-  const tlX = KB_TOP_L - 7;
-  const trX = KB_TOP_R + 7;
-  const blX = KB_BOT_L - 9;
-  const brX = KB_BOT_R + 9;
+  const tlX = layout.kbTopL - 7;
+  const trX = layout.kbTopR + 7;
+  const blX = layout.kbBotL - 9;
+  const brX = layout.kbBotR + 9;
   const topY = KB_TOP_Y - padT;
   const deckBotY = KB_BOT_Y + padB;
   const lipBotY = deckBotY + 7;
@@ -2773,14 +2925,14 @@ function drawKeyboard(ctx, pressed, now) {
   ctx.strokeStyle = "#16181b";
   ctx.stroke();
   const rows = RAW_ROWS.length;
-  for (const k of KEYCAPS) {
+  for (const k of keycaps) {
     const exp = pressed.get(k.id) ?? 0;
     const active = exp > now ? clamp((exp - now) / 170, 0, 1) : 0;
     const pressDy = active * 1.9;
     const t0 = (k.row + 0.09) / rows;
     const t1 = (k.row + 0.91) / rows;
-    const [l0, r0, y0] = rowSpan(t0);
-    const [l1, r1, y1] = rowSpan(t1);
+    const [l0, r0, y0] = rowSpan(layout, t0);
+    const [l1, r1, y1] = rowSpan(layout, t1);
     const gap = 1.1;
     const x00 = l0 + (r0 - l0) * k.u0 + gap;
     const x01 = l0 + (r0 - l0) * k.u1 - gap;
@@ -2825,13 +2977,13 @@ function drawKeyboard(ctx, pressed, now) {
   ctx.restore();
 }
 /** Draws the angled ergonomic wireless mouse at (mx, my). */
-function drawMouse(ctx, mx, my, clickKind, clickPulse) {
+function drawMouse(ctx, layout, mx, my, clickKind, clickPulse) {
   ctx.save();
   ctx.translate(mx, my);
-  ctx.rotate(0.28);
+  ctx.rotate(layout.mouseTilt);
   ctx.fillStyle = "rgba(0, 0, 0, 0.18)";
   ctx.beginPath();
-  ctx.ellipse(1, 5, 22, 30, 0, 0, Math.PI * 2);
+  ctx.ellipse(layout.tailDir, 5, 22, 30, 0, 0, Math.PI * 2);
   ctx.fill();
   const bodyShape = (dy) => {
     ctx.beginPath();
@@ -2856,7 +3008,12 @@ function drawMouse(ctx, mx, my, clickKind, clickPulse) {
     bodyShape(0);
     ctx.clip();
     ctx.fillStyle = `rgba(223, 166, 78, ${0.55 * clickPulse})`;
-    ctx.fillRect(clickKind === "left" ? 0 : -24, 0, 24, 32);
+    ctx.fillRect(
+      clickKind === "left" ? layout.leftClickX : layout.rightClickX,
+      0,
+      24,
+      32,
+    );
     ctx.restore();
   }
   bodyShape(0);
@@ -2918,6 +3075,9 @@ export function createClackTabby(className = "clack-pet") {
   const canvas = document.createElement("canvas");
   canvas.className = className;
   canvas.setAttribute("aria-hidden", "true");
+  let mirrored = activeMirrored;
+  let activeSet = mirrored ? MIRRORED_KEYS : STANDARD_KEYS;
+  let initLayout = deskLayout(mirrored);
   let leanX = 0;
   let targetLeanX = 0;
   let headTilt = 0;
@@ -2926,19 +3086,18 @@ export function createClackTabby(className = "clack-pet") {
   let pupilY = 0.22;
   let targetPupilX = 0;
   let targetPupilY = 0.22;
-  let mouseX = MOUSE_BASE_X;
+  let mouseX = initLayout.mouseBaseX;
   let mouseY = MOUSE_BASE_Y;
-  let targetMouseX = MOUSE_BASE_X;
+  let targetMouseX = initLayout.mouseBaseX;
   let targetMouseY = MOUSE_BASE_Y;
-  let usingMouseUntil = 0;
   let clickKind = null;
   let clickUntil = 0;
-  let pawLX = REST_PAW_L.x;
-  let pawLY = REST_PAW_L.y;
-  let pawRX = REST_PAW_R.x;
-  let pawRY = REST_PAW_R.y;
+  let pawLX = initLayout.restPawL.x;
+  let pawLY = initLayout.restPawL.y;
+  let pawRX = initLayout.restPawR.x;
+  let pawRY = initLayout.restPawR.y;
   let strikeSide = null;
-  let strikeTarget = { x: REST_PAW_L.x, y: REST_PAW_L.y };
+  let strikeTarget = { x: initLayout.restPawL.x, y: initLayout.restPawL.y };
   let strikeUntil = 0;
   let nextHand = "L";
   let happyUntil = 0;
@@ -2950,9 +3109,9 @@ export function createClackTabby(className = "clack-pet") {
   let nextZAt = 0;
   let zBigToggle = false;
   let handover = null;
-  let cursorLX = HIP_X;
+  let cursorLX = initLayout.hipX;
   let cursorLY = 140;
-  let smoothCursorX = HIP_X;
+  let smoothCursorX = initLayout.hipX;
   let smoothCursorY = 140;
   let cursorActiveUntil = 0;
   let hasCursorPos = false;
@@ -2965,6 +3124,29 @@ export function createClackTabby(className = "clack-pet") {
   const markActive = (now) => {
     lastActivityAt = now;
   };
+  const applyMirrored = (on) => {
+    const next = Boolean(on);
+    if (mirrored === next) return;
+    mirrored = next;
+    activeSet = mirrored ? MIRRORED_KEYS : STANDARD_KEYS;
+    const layout = deskLayout(mirrored);
+    clearKeyQueue();
+    pressedKeys.clear();
+    strikeSide = null;
+    strikeUntil = 0;
+    strikeTarget = { x: layout.restPawL.x, y: layout.restPawL.y };
+    pawLX = layout.restPawL.x;
+    pawLY = layout.restPawL.y;
+    pawRX = layout.restPawR.x;
+    pawRY = layout.restPawR.y;
+    mouseX = layout.mouseBaseX;
+    mouseY = MOUSE_BASE_Y;
+    targetMouseX = layout.mouseBaseX;
+    targetMouseY = MOUSE_BASE_Y;
+    clickRings.length = 0;
+    bubbles.length = 0;
+  };
+  mirrorListeners.add(applyMirrored);
   const onCoatChange = (prev, next) => {
     const now = performance.now();
     const defender = handover
@@ -2981,7 +3163,6 @@ export function createClackTabby(className = "clack-pet") {
     }
     clearKeyQueue();
     strikeUntil = 0;
-    usingMouseUntil = 0;
     cursorActiveUntil = 0;
     bubbles.length = 0;
     handover = { from: defender, to: next, start: now };
@@ -2998,25 +3179,34 @@ export function createClackTabby(className = "clack-pet") {
     markActive(now);
     pressedKeys.set(cap.id, now + 185);
     if (handover && now - handover.start < HANDOVER_MS) return;
-    usingMouseUntil = 0;
-    const side = cap.cx < 235 ? "L" : cap.cx > 275 ? "R" : nextHand;
+    const layout = deskLayout(mirrored);
+    const side =
+      cap.hand === "space"
+        ? nextHand
+        : mirrored
+          ? cap.hand
+          : cap.hand === "L"
+            ? "R"
+            : "L";
     nextHand = side === "L" ? "R" : "L";
     strikeSide = side;
     strikeTarget = { x: cap.cx, y: cap.cy - 3 };
     strikeUntil = now + 260;
-    targetLeanX = clamp((cap.cx - HIP_X) * 0.25, -20, 24);
-    targetTilt = clamp((cap.cx - HIP_X) * 0.0011, -0.055, 0.055);
-    targetPupilX = clamp((cap.cx - (HIP_X + targetLeanX)) / 92, -1, 1);
+    targetLeanX = clamp((cap.cx - layout.hipX) * 0.25, -20, 24);
+    targetTilt = clamp((cap.cx - layout.hipX) * 0.0011, -0.055, 0.055);
+    targetPupilX = clamp((cap.cx - (layout.hipX + targetLeanX)) / 92, -1, 1);
     targetPupilY = 0.62;
     if (bubbles.length < 7) {
       bubbles.push({
         label: showKeyLabels ? cap.label.toUpperCase() : "•",
         x:
           side === "L"
-            ? 194 + (Math.random() - 0.5) * 26
-            : 312 + (Math.random() - 0.5) * 36,
+            ? layout.bubbleLX + (Math.random() - 0.5) * layout.bubbleLSpan
+            : layout.bubbleRX + (Math.random() - 0.5) * layout.bubbleRSpan,
         y: 248 + (Math.random() - 0.5) * 24,
-        vx: (side === "L" ? -10 : 18) + (Math.random() - 0.5) * 14,
+        vx:
+          (side === "L" ? layout.bubbleLVX : layout.bubbleRVX) +
+          (Math.random() - 0.5) * 14,
         vy: -54 - Math.random() * 18,
         age: 0,
         life: 0.94,
@@ -3028,15 +3218,16 @@ export function createClackTabby(className = "clack-pet") {
     const currentlyActive = now < cursorActiveUntil;
     if (
       (handover && now - handover.start < HANDOVER_MS) ||
-      !isCursorNearCat(lx, ly, currentlyActive)
+      !Number.isFinite(lx) ||
+      !Number.isFinite(ly)
     ) {
       cursorActiveUntil = 0;
-      return;
+      return false;
     }
     const moveDist = hasCursorPos
       ? Math.hypot(lx - cursorLX, ly - cursorLY)
       : 14;
-    if (!currentlyActive && moveDist < 0.6) return;
+    if (moveDist < 0.6) return currentlyActive;
     if (!hasCursorPos || !currentlyActive) {
       smoothCursorX = lx;
       smoothCursorY = ly;
@@ -3045,8 +3236,8 @@ export function createClackTabby(className = "clack-pet") {
     cursorLY = ly;
     hasCursorPos = true;
     markActive(now);
-    usingMouseUntil = 0;
     cursorActiveUntil = now + 1450;
+    return true;
   };
   const leaveCursor = () => {
     cursorActiveUntil = 0;
@@ -3054,8 +3245,7 @@ export function createClackTabby(className = "clack-pet") {
   const onWindowPointerMove = (e) => {
     if (!canvas.isConnected) return;
     const target = e.target;
-    if (target?.closest?.(".coat-btn")) {
-      cursorActiveUntil = 0;
+    if (target?.closest?.(".coat-btn, .orient-btn")) {
       return;
     }
     const rect = canvas.getBoundingClientRect();
@@ -3070,26 +3260,20 @@ export function createClackTabby(className = "clack-pet") {
   });
   const useMouse = (nx, ny, click = null) => {
     const now = performance.now();
-    markActive(now);
-    if (!click && now < cursorActiveUntil) {
-      return;
-    }
-    cursorActiveUntil = 0;
-    targetMouseX = MOUSE_BASE_X + (clamp(nx, 0, 1) - 0.5) * 26;
-    targetMouseY = MOUSE_BASE_Y + (clamp(ny, 0, 1) - 0.5) * 20;
+    const layout = deskLayout(mirrored);
+    const cx = clamp(nx, 0, 1);
+    const cy = clamp(ny, 0, 1);
+    targetMouseX = layout.mouseBaseX + (cx - 0.5) * 26;
+    targetMouseY = MOUSE_BASE_Y + (cy - 0.5) * 20;
     if (click) {
+      markActive(now);
       clickKind = click;
       clickUntil = now + 260;
       clickRings.push({ x: targetMouseX, y: targetMouseY, age: 0 });
     }
-    if (handover && now - handover.start < HANDOVER_MS) return;
-    clearKeyQueue();
-    strikeUntil = 0;
-    usingMouseUntil = now + 1150;
-    targetLeanX = -34 + (clamp(nx, 0, 1) - 0.5) * 8;
-    targetTilt = -0.06;
-    targetPupilX = -0.78;
-    targetPupilY = 0.58;
+    if (now >= cursorActiveUntil) {
+      chaseCursor(cx * LOGICAL_W, cy * LOGICAL_H);
+    }
   };
   const playBeat = (b, screenW = 1024, screenH = 768) => {
     clearKeyQueue();
@@ -3098,7 +3282,6 @@ export function createClackTabby(className = "clack-pet") {
     if (mode !== "idle") markActive(now);
     if (mode === "done") {
       happyUntil = now + 2400;
-      usingMouseUntil = 0;
       strikeUntil = 0;
       return;
     }
@@ -3110,7 +3293,7 @@ export function createClackTabby(className = "clack-pet") {
       return;
     }
     if (mode === "type") {
-      keysForInput(b.input).forEach((cap, i) => {
+      keysForInput(b.input, activeSet.keyMap).forEach((cap, i) => {
         keyTimers.push(window.setTimeout(() => strikeKey(cap), i * 92));
       });
       return;
@@ -3138,14 +3321,13 @@ export function createClackTabby(className = "clack-pet") {
       }
       return;
     }
-    usingMouseUntil = 0;
     strikeUntil = 0;
   };
   let lastLive = "";
   const playLive = (r) => {
-    const key = `${r.status}:${r.note}`;
-    if (key === lastLive) return;
-    lastLive = key;
+    const keyName = `${r.status}:${r.note}`;
+    if (keyName === lastLive) return;
+    lastLive = keyName;
     const mode = livePetMode(r);
     const now = performance.now();
     if (mode !== "idle") markActive(now);
@@ -3153,9 +3335,11 @@ export function createClackTabby(className = "clack-pet") {
       happyUntil = now + 2600;
     } else if (mode === "type") {
       clearKeyQueue();
-      ["c", "l", "a", "c", "k"].map(keyForToken).forEach((cap, i) => {
-        keyTimers.push(window.setTimeout(() => strikeKey(cap), i * 95));
-      });
+      ["c", "l", "a", "c", "k"]
+        .map((t) => keyForToken(t, activeSet.keyMap))
+        .forEach((cap, i) => {
+          keyTimers.push(window.setTimeout(() => strikeKey(cap), i * 95));
+        });
     } else if (mode === "click") {
       useMouse(0.35 + Math.random() * 0.3, 0.35 + Math.random() * 0.3, "left");
     } else if (mode === "move") {
@@ -3167,6 +3351,7 @@ export function createClackTabby(className = "clack-pet") {
   let destroyed = false;
   const frame = (now) => {
     if (destroyed) return;
+    const layout = deskLayout(mirrored);
     const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
     lastT = now;
     const c = activeCoat;
@@ -3184,28 +3369,29 @@ export function createClackTabby(className = "clack-pet") {
       raf = window.requestAnimationFrame(frame);
       return;
     }
-    const hp = handover ? handoverPose(now - handover.start) : null;
+    const hp = handover
+      ? handoverPose(now - handover.start, layout.hipX)
+      : null;
     if (handover && !hp) {
       handover = null;
       markActive(now);
-      pawLX = REST_PAW_L.x;
-      pawLY = REST_PAW_L.y;
-      pawRX = REST_PAW_R.x;
-      pawRY = REST_PAW_R.y;
+      pawLX = layout.restPawL.x;
+      pawLY = layout.restPawL.y;
+      pawRX = layout.restPawR.x;
+      pawRY = layout.restPawR.y;
     }
     const isTyping = !hp && now < strikeUntil;
     const isChasing = !hp && !isTyping && now < cursorActiveUntil;
-    const isMousing = !hp && !isTyping && !isChasing && now < usingMouseUntil;
     const kCursor = 1 - Math.exp(-22 * dt);
     smoothCursorX = lerp(smoothCursorX, cursorLX, kCursor);
     smoothCursorY = lerp(smoothCursorY, cursorLY, kCursor);
-    if (!isTyping && !isMousing && now >= errorUntil) {
+    if (!isTyping && now >= errorUntil) {
       targetLeanX = 0;
       targetTilt = now < happyUntil ? Math.sin(now * 0.01) * 0.04 : 0;
       targetPupilX = Math.sin(now * 0.0009) * 0.16;
       targetPupilY = 0.22;
-      if (!hp) {
-        targetMouseX = MOUSE_BASE_X;
+      if (!hp && !isChasing) {
+        targetMouseX = layout.mouseBaseX;
         targetMouseY = MOUSE_BASE_Y;
       }
     }
@@ -3237,16 +3423,24 @@ export function createClackTabby(className = "clack-pet") {
     }
     const breath = Math.sin(now * 0.0018);
     const drowsyNod = idleState.drowsy * (1 - sleepAmt);
-    const awakeHeadX = HIP_X + leanX;
+    const awakeHeadX = layout.hipX + leanX;
     const bounce = now < happyUntil ? Math.abs(Math.sin(now * 0.009)) * -4 : 0;
     const awakeHeadY = 104 + Math.sin(now * 0.0028) * 1.8 + bounce;
-    const headX = lerp(awakeHeadX, HIP_X - 4, sleepAmt);
+    const headX = lerp(
+      awakeHeadX,
+      layout.hipX - 4 * layout.tailDir,
+      sleepAmt,
+    );
     const headY = lerp(
       awakeHeadY + drowsyNod * 11,
       230 + breath * 2.2,
       sleepAmt,
     );
-    const usedTilt = lerp(headTilt + drowsyNod * 0.045, 0.13, sleepAmt);
+    const usedTilt = lerp(
+      headTilt + drowsyNod * 0.045 * layout.tailDir,
+      0.13 * layout.tailDir,
+      sleepAmt,
+    );
     const drowsyLid = drowsyNod * (0.56 + 0.22 * Math.sin(now * 0.0024));
     const usedBlink = Math.max(blink, drowsyLid, sleepAmt);
     const usedTwitch = twitch * (1 - sleepAmt * 0.65);
@@ -3260,33 +3454,26 @@ export function createClackTabby(className = "clack-pet") {
       kSpring,
     );
     if (chaseAmt < 0.002 && !isChasing) chaseAmt = 0;
-    const tap =
-      now < clickUntil
-        ? Math.sin(((clickUntil - now) / 260) * Math.PI) * 3.5
-        : 0;
-    let awakeLX = REST_PAW_L.x;
-    let awakeLY = REST_PAW_L.y;
-    let awakeRX = REST_PAW_R.x;
-    let awakeRY = REST_PAW_R.y;
+    let awakeLX = layout.restPawL.x;
+    let awakeLY = layout.restPawL.y;
+    let awakeRX = layout.restPawR.x;
+    let awakeRY = layout.restPawR.y;
     if (isTyping && strikeSide) {
       // The striking paw goes to its key; the other lifts a little off the
       // keyboard, ready for the next one.
       if (strikeSide === "L") {
         awakeLX = strikeTarget.x;
         awakeLY = strikeTarget.y;
-        awakeRY = REST_PAW_R.y - 12;
+        awakeRY = layout.restPawR.y - 12;
       } else {
         awakeRX = strikeTarget.x;
         awakeRY = strikeTarget.y;
-        awakeLY = REST_PAW_L.y - 12;
+        awakeLY = layout.restPawL.y - 12;
       }
-    } else if (isMousing) {
-      awakeLX = mouseX + 4;
-      awakeLY = mouseY - 3 + tap;
     }
-    const desLX = lerp(awakeLX, 214, sleepAmt);
+    const desLX = lerp(awakeLX, layout.sleepPawLX, sleepAmt);
     const desLY = lerp(awakeLY, 302, sleepAmt);
-    const desRX = lerp(awakeRX, 248, sleepAmt);
+    const desRX = lerp(awakeRX, layout.sleepPawRX, sleepAmt);
     const desRY = lerp(awakeRY, 302, sleepAmt);
     pawLX = lerp(pawLX, desLX, kPaw);
     pawLY = lerp(pawLY, desLY, kPaw);
@@ -3339,15 +3526,23 @@ export function createClackTabby(className = "clack-pet") {
     );
     const pulse = now < clickUntil ? clamp((clickUntil - now) / 260, 0, 1) : 0;
     const drawDeskAndRings = () => {
-      drawKeyboard(ctx, pressedKeys, now);
-      drawMouse(ctx, mouseX, mouseY, clickKind, pulse);
+      drawKeyboard(ctx, layout, activeSet.keycaps, pressedKeys, now);
+      drawMouse(ctx, layout, mouseX, mouseY, clickKind, pulse);
       for (const r of clickRings) {
         const p = r.age / 0.38;
         ctx.save();
         ctx.strokeStyle = `rgba(232, 137, 44, ${(1 - p) * 0.75})`;
         ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.ellipse(r.x, r.y, 18 + p * 22, 24 + p * 22, 0.28, 0, Math.PI * 2);
+        ctx.ellipse(
+          r.x,
+          r.y,
+          18 + p * 22,
+          24 + p * 22,
+          layout.mouseTilt,
+          0,
+          Math.PI * 2,
+        );
         ctx.stroke();
         ctx.restore();
       }
@@ -3357,6 +3552,7 @@ export function createClackTabby(className = "clack-pet") {
       const outFrontPaws = drawMorphCat(
         ctx,
         handover.from,
+        layout,
         hp.outgoing,
         now,
         blink,
@@ -3365,6 +3561,7 @@ export function createClackTabby(className = "clack-pet") {
       const inFrontPaws = drawMorphCat(
         ctx,
         handover.to,
+        layout,
         hp.incoming,
         now,
         blink,
@@ -3374,15 +3571,15 @@ export function createClackTabby(className = "clack-pet") {
       if (outFrontPaws) outFrontPaws();
       if (inFrontPaws) inFrontPaws();
     } else if (sleepAmt === 0) {
-      // Standard alert sitting pose (only eyes track nearby cursor; body & arms stay completely natural).
+      // Standard alert sitting pose (eyes smoothly track cursor across the screen; paws stay natural on the keyboard).
       ctx.fillStyle = "rgba(0, 0, 0, 0.14)";
       ctx.beginPath();
-      ctx.ellipse(HIP_X, BASE_Y + 3, 74, 9, 0, 0, Math.PI * 2);
+      ctx.ellipse(layout.hipX, BASE_Y + 3, 74, 9, 0, 0, Math.PI * 2);
       ctx.fill();
-      drawTail(ctx, c, now);
+      drawTail(ctx, c, layout, now);
       drawEars(ctx, c, headX, headY, usedTilt, usedTwitch);
-      drawBody(ctx, c, headX, headY, usedTilt);
-      drawHindPaws(ctx, c);
+      drawBody(ctx, c, headX, headY, usedTilt, layout.hipX);
+      drawHindPaws(ctx, c, layout.hipX);
       drawFace(
         ctx,
         c,
@@ -3397,16 +3594,14 @@ export function createClackTabby(className = "clack-pet") {
         chaseAmt,
       );
       drawDeskAndRings();
-      const sLX = isMousing ? headX - 34 : headX - 24;
-      const sLY = isMousing ? headY + 90 : headY + 100;
-      drawForeleg(ctx, c, sLX, sLY, pawLX, pawLY, "L");
+      drawForeleg(ctx, c, headX - 24, headY + 100, pawLX, pawLY, "L");
       drawForeleg(ctx, c, headX + 24, headY + 100, pawRX, pawRY, "R");
     } else {
       // Continuous sleeping loaf curl: zero Z-order swaps as head lowers to paws.
       ctx.fillStyle = "rgba(0, 0, 0, 0.15)";
       ctx.beginPath();
       ctx.ellipse(
-        HIP_X,
+        layout.hipX,
         BASE_Y + 3,
         lerp(74, 82, sleepAmt),
         9,
@@ -3415,9 +3610,18 @@ export function createClackTabby(className = "clack-pet") {
         Math.PI * 2,
       );
       ctx.fill();
-      drawTail(ctx, c, now, sleepAmt, breath);
-      drawSleepingTorso(ctx, c, headX, headY, usedTilt, sleepAmt, breath);
-      drawHindPaws(ctx, c);
+      drawTail(ctx, c, layout, now, sleepAmt, breath);
+      drawSleepingTorso(
+        ctx,
+        c,
+        layout.hipX,
+        headX,
+        headY,
+        usedTilt,
+        sleepAmt,
+        breath,
+      );
+      drawHindPaws(ctx, c, layout.hipX);
       drawEars(ctx, c, headX, headY, usedTilt, usedTwitch, sleepAmt * 0.15);
       drawDetachedHead(ctx, c, headX, headY, usedTilt, sleepAmt);
       drawFace(
@@ -3430,13 +3634,13 @@ export function createClackTabby(className = "clack-pet") {
         pupilY,
         usedBlink,
         false,
+        cp,
+        chaseAmt * (1 - sleepAmt),
       );
       drawDeskAndRings();
-      const awakeSLX = isMousing ? awakeHeadX - 34 : awakeHeadX - 24;
-      const awakeSLY = isMousing ? awakeHeadY + 90 : awakeHeadY + 100;
-      const sLX = lerp(awakeSLX, 210, sleepAmt);
-      const sLY = lerp(awakeSLY, 289, sleepAmt);
-      const sRX = lerp(awakeHeadX + 24, 250, sleepAmt);
+      const sLX = lerp(awakeHeadX - 24, layout.sleepShLX, sleepAmt);
+      const sLY = lerp(awakeHeadY + 100, 289, sleepAmt);
+      const sRX = lerp(awakeHeadX + 24, layout.sleepShRX, sleepAmt);
       const sRY = lerp(awakeHeadY + 100, 289, sleepAmt);
       const armW = lerp(24, 18.5, sleepAmt);
       drawForeleg(ctx, c, sLX, sLY, pawLX, pawLY, "L", armW);
@@ -3451,10 +3655,12 @@ export function createClackTabby(className = "clack-pet") {
     el: canvas,
     playBeat,
     playLive,
-    pressKey: (token) => strikeKey(keyForToken(token)),
+    pressKey: (token) => strikeKey(keyForToken(token, activeSet.keyMap)),
     useMouse,
     chaseCursor,
     leaveCursor,
+    mirrored: () => mirrored,
+    setMirrored: applyMirrored,
     isChasing: () =>
       !handover &&
       performance.now() >= strikeUntil &&
@@ -3463,7 +3669,6 @@ export function createClackTabby(className = "clack-pet") {
       handover = null;
       clearKeyQueue();
       strikeUntil = 0;
-      usingMouseUntil = 0;
       cursorActiveUntil = 0;
       lastActivityAt = performance.now() - napDelayMs - 100;
     },
@@ -3479,6 +3684,7 @@ export function createClackTabby(className = "clack-pet") {
     destroy: () => {
       destroyed = true;
       coatListeners.delete(onCoatChange);
+      mirrorListeners.delete(applyMirrored);
       window.removeEventListener?.("pointermove", onWindowPointerMove);
       clearKeyQueue();
       window.cancelAnimationFrame(raf);
@@ -3534,6 +3740,31 @@ export function coatPicker() {
     b.append(tabbyAvatar("", 22, coat.id));
     b.addEventListener("click", () => setCoat(coat.id));
     pickerButtons.add(b);
+    wrap.append(b);
+  }
+  return wrap;
+}
+/** A segmented picker ("Standard" | "Mirror My Hands") that switches hand/desk orientation. */
+export function orientationPicker() {
+  const wrap = document.createElement("div");
+  wrap.className = "orient-picker";
+  wrap.setAttribute("role", "group");
+  wrap.setAttribute("aria-label", "Cat orientation");
+  for (const [mirror, label] of [
+    [false, "Standard"],
+    [true, "Mirror My Hands"],
+  ]) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "orient-btn";
+    b.textContent = label;
+    b.title = mirror
+      ? "Mirror your left/right hands and right-side mouse"
+      : "Standard cat-perspective orientation";
+    b.dataset.mirror = mirror ? "1" : "0";
+    b.setAttribute("aria-pressed", String(mirror === activeMirrored));
+    b.addEventListener("click", () => setMirrored(mirror));
+    orientationButtons.add(b);
     wrap.append(b);
   }
   return wrap;

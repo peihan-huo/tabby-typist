@@ -22,6 +22,9 @@
   #stage canvas { width: 100%; height: 100%; display: block; }
   .bar {
     position: fixed; top: 14px; right: 16px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .coat-picker {
     display: flex; gap: 6px;
   }
   .coat-btn {
@@ -31,6 +34,27 @@
   }
   .coat-btn canvas { width: 26px; height: 26px; border-radius: 50%; }
   .coat-btn[aria-pressed="true"] { border-color: #e8590c; box-shadow: 0 0 0 2px rgba(232,89,12,.45); }
+  .orient-picker {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 999px;
+    border: 1px solid rgba(128,128,128,.32);
+    background: rgba(128,128,128,.08);
+    gap: 2px;
+  }
+  .orient-btn {
+    border: 0;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font: 600 11.5px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: inherit;
+    background: transparent;
+    cursor: pointer;
+  }
+  .orient-btn[aria-pressed="true"] {
+    background: #e8590c;
+    color: #fff;
+  }
   .hint { position: fixed; bottom: 14px; left: 0; right: 0; text-align: center; }
 </style>
 </head>
@@ -39,26 +63,39 @@
 <div id="stage"></div>
 <div class="hint">Type anywhere, move or click the mouse.</div>
 <script type="module">
-import { coatPicker, createClackTabby } from "./cat.js";
+import { coatPicker, createClackTabby, orientationPicker } from "./cat.js";
 
 const cat = createClackTabby("");
 document.getElementById("stage").append(cat.el);
-document.getElementById("bar").append(coatPicker());
+document.getElementById("bar").append(orientationPicker(), coatPicker());
 
-const keyIdle = { t: 0 };
+const CODE_TOKENS = {
+  ShiftLeft: "shift",
+  ShiftRight: "rshift",
+  MetaLeft: "cmd",
+  MetaRight: "rcmd",
+  AltLeft: "alt",
+  AltRight: "ralt",
+  ControlLeft: "ctrl",
+  ControlRight: "rctrl",
+  CapsLock: "caps",
+};
 document.addEventListener("keydown", (e) => {
   if (e.repeat) return;
-  cat.pressKey(e.key.length === 1 ? e.key : e.key === "Enter" ? "Return" : e.key);
+  const byCode = CODE_TOKENS[e.code];
+  cat.pressKey(
+    byCode ?? (e.key.length === 1 ? e.key : e.key === "Enter" ? "Return" : e.key),
+  );
 });
 let lastMove = 0;
 document.addEventListener("mousemove", (e) => {
   const now = performance.now();
-  if (now - lastMove < 60) return;
+  if (now - lastMove < 28) return;
   lastMove = now;
   cat.useMouse(e.clientX / innerWidth, e.clientY / innerHeight, null);
 });
 document.addEventListener("mousedown", (e) => {
-  if (e.target.closest(".coat-btn")) return;
+  if (e.target.closest(".coat-btn, .orient-btn")) return;
   cat.useMouse(e.clientX / innerWidth, e.clientY / innerHeight, e.button === 2 ? "right" : "left");
 });
 document.addEventListener("wheel", (e) => {

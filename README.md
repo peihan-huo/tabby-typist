@@ -4,8 +4,8 @@ A little cat that sits at a keyboard and types along with you, in the
 style of the [Clack-Clack](https://github.com/Chingyim/Clack-Clack) desktop pet.
 
 - Type and it presses the same keys (the keycaps pop up as it types).
-- Move, click, right-click or scroll and it reaches over and uses its mouse.
-- Move the pointer close to the cat and its eyes lock on and follow your cursor.
+- Choose **Standard** (default cat-perspective desk) or **Mirror My Hands** (left-hand keys on the left paw, right-hand keys and wireless mouse on the right).
+- Move the pointer anywhere on screen and its eyes smoothly follow your cursor while its paws rest on the keyboard; click, right-click or scroll and its desk mouse flashes in sync.
 - Leave it idle and it grows drowsy, curling into a sleeping loaf with floating `z`/`Z`s until woken.
 - Switch between a grey tabby, orange tabby or black cat for a full-scale cat confrontation handover.
 
@@ -19,10 +19,11 @@ choose **More info → Run anyway**.
 
 The cat sits above the taskbar in the bottom-right corner, on top of every
 window, and clicks go straight through it. Right-click the cat icon in the
-system tray to pick the cat, change its size, move it, hide the typed
-letters, open it at login, or quit. It sees your typing straight away (no
-permission needed on Windows); keys only ever become the cat's animation:
-nothing is recorded, stored or sent.
+system tray to pick the cat, change its size, choose its orientation
+(**Standard** or **Mirror My Hands**), move it, hide the typed letters, open
+it at login, or quit. It sees your typing straight away (no permission needed
+on Windows); keys only ever become the cat's animation: nothing is recorded,
+stored or sent.
 
 To build it yourself: `cd windows && npm ci && npm run dist` (on Windows),
 or run it from source with `npm start`. Pushing a `v*` tag builds it on
@@ -32,7 +33,8 @@ GitHub Actions and publishes a release.
 
 The cat sits in a corner of the screen, on top of every window, and clicks
 go straight through it. A cat icon in the menu bar lets you pick the cat,
-change its size, move it, hide the typed letters, open it at login, or quit.
+change its size, choose its orientation (**Standard** or **Mirror My Hands**),
+move it, hide the typed letters, open it at login, or quit.
 
 ```sh
 desktop/build.sh                       # needs: xcode-select --install

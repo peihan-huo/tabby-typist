@@ -61,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   private var keyMonitorsInstalled = false
   private var lastMove = Date.distantPast
   private var lastScroll = Date.distantPast
-  private var lastFlags: NSEvent.ModifierFlags = []
+  private var downModifiers: Set<UInt16> = []
   private var trustTimer: Timer?
   private let defaults = UserDefaults.standard
 
@@ -72,6 +72,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   private var size: CatSize {
     get { CatSize(rawValue: defaults.string(forKey: "size") ?? "") ?? .medium }
     set { defaults.set(newValue.rawValue, forKey: "size") }
+  }
+  private var mirrored: Bool {
+    get { defaults.object(forKey: "mirrored") as? Bool ?? false }
+    set { defaults.set(newValue, forKey: "mirrored") }
   }
   private var showKeys: Bool {
     get { defaults.object(forKey: "showKeys") as? Bool ?? true }
@@ -156,6 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
   nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     Task { @MainActor in
       self.call("tabby.coat(\(self.js(self.coat)), false)")
+      self.call("tabby.mirrored(\(self.mirrored))")
       self.call("tabby.showKeys(\(self.showKeys))")
       let started = try? await self.web.evaluateJavaScript("typeof window.tabby")
       if (started as? String) != "object" { NSLog("Tabby Typist: the cat page did not start") }
@@ -250,8 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
       lastScroll = now
       mouse(click: "scroll")
     default:
-      let near = windowPointer().map { abs($0.0 - 0.5) < 1.15 && abs($0.1 - 0.5) < 1.15 } ?? false
-      guard now.timeIntervalSince(lastMove) > (near ? 0.025 : 0.06) else { return }
+      guard now.timeIntervalSince(lastMove) > 0.028 else { return }
       lastMove = now
       mouse(click: nil)
     }
@@ -287,16 +291,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     }
   }
 
+  private func modifierToken(for e: NSEvent) -> (token: String, down: Bool)? {
+    switch e.keyCode {
+    case 54: return ("rcmd", e.modifierFlags.contains(.command))
+    case 55: return ("cmd", e.modifierFlags.contains(.command))
+    case 56: return ("shift", e.modifierFlags.contains(.shift))
+    case 60: return ("rshift", e.modifierFlags.contains(.shift))
+    case 57: return ("caps", true)
+    case 58: return ("alt", e.modifierFlags.contains(.option))
+    case 61: return ("ralt", e.modifierFlags.contains(.option))
+    case 59: return ("ctrl", e.modifierFlags.contains(.control))
+    case 62: return ("rctrl", e.modifierFlags.contains(.control))
+    default: return nil
+    }
+  }
+
   private func handleKey(_ e: NSEvent) {
     if e.type == .flagsChanged {
-      let flags = e.modifierFlags.intersection([.shift, .control, .option, .command])
-      let pressed = flags.subtracting(lastFlags)
-      lastFlags = flags
-      for (flag, name) in [
-        (NSEvent.ModifierFlags.shift, "shift"), (.control, "ctrl"), (.option, "alt"),
-        (.command, "cmd"),
-      ] where pressed.contains(flag) {
-        call("tabby.key(\(js(name)))")
+      guard let mod = modifierToken(for: e) else { return }
+      if e.keyCode == 57 {
+        call("tabby.key(\(js(mod.token)))")
+      } else if mod.down {
+        if downModifiers.insert(e.keyCode).inserted {
+          call("tabby.key(\(js(mod.token)))")
+        }
+      } else {
+        downModifiers.remove(e.keyCode)
       }
       return
     }
@@ -344,6 +364,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     let sizeItem = NSMenuItem(title: "Size", action: nil, keyEquivalent: "")
     sizeItem.submenu = sizes
     menu.addItem(sizeItem)
+
+    let orientations = NSMenu()
+    orientations.addItem(item("Standard", #selector(pickOrientation(_:)), on: !mirrored, tag: 0))
+    orientations.addItem(
+      item("Mirror My Hands", #selector(pickOrientation(_:)), on: mirrored, tag: 1))
+    let orientationItem = NSMenuItem(title: "Orientation", action: nil, keyEquivalent: "")
+    orientationItem.submenu = orientations
+    menu.addItem(orientationItem)
+
     menu.addItem(item(moving ? "Done Moving" : "Move Cat", #selector(toggleMove)))
     menu.addItem(item("Show Typed Letters", #selector(toggleShowKeys), on: showKeys))
     menu.addItem(item("Open at Login", #selector(toggleLogin), on: loginEnabled))
@@ -366,6 +395,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
 
   @objc private func pickSize(_ sender: NSMenuItem) {
     resize(to: CatSize.allCases[sender.tag])
+  }
+
+  @objc private func pickOrientation(_ sender: NSMenuItem) {
+    mirrored = (sender.tag == 1)
+    call("tabby.mirrored(\(mirrored))")
+    rebuildMenu()
   }
 
   @objc private func toggleMove() {

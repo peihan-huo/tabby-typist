@@ -29,7 +29,13 @@ const COATS = [
 // ------------------------------------------------------------------ settings
 
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
-let settings = { coat: "grey", size: "medium", showKeys: true, position: null };
+let settings = {
+  coat: "grey",
+  size: "medium",
+  mirrored: false,
+  showKeys: true,
+  position: null,
+};
 
 function loadSettings() {
   try {
@@ -127,6 +133,7 @@ function createWindow() {
   });
   win.webContents.on("did-finish-load", () => {
     call(`tabby.coat(${JSON.stringify(settings.coat)}, false)`);
+    call(`tabby.mirrored(${Boolean(settings.mirrored)})`);
     call(`tabby.showKeys(${settings.showKeys})`);
     win.showInactive();
   });
@@ -190,14 +197,15 @@ const SPECIAL = {
   ArrowRight: "right",
   ArrowUp: "up",
   ArrowDown: "up",
+  CapsLock: "caps",
   Shift: "shift",
-  ShiftRight: "shift",
+  ShiftRight: "rshift",
   Ctrl: "ctrl",
-  CtrlRight: "ctrl",
+  CtrlRight: "rctrl",
   Alt: "alt",
-  AltRight: "alt",
+  AltRight: "ralt",
   Meta: "cmd",
-  MetaRight: "cmd",
+  MetaRight: "rcmd",
   Comma: ",",
   Period: ".",
   Slash: "/",
@@ -260,10 +268,7 @@ function startInput() {
   uIOhook.on("keyup", (e) => down.delete(e.keycode));
   uIOhook.on("mousemove", () => {
     const now = Date.now();
-    const wp = windowPointer();
-    const near =
-      wp && Math.abs(wp[0] - 0.5) < 1.15 && Math.abs(wp[1] - 0.5) < 1.15;
-    if (now - lastMove < (near ? 25 : 60)) return;
+    if (now - lastMove < 28) return;
     lastMove = now;
     mouse(null);
   });
@@ -304,6 +309,22 @@ function buildMenu() {
         type: "radio",
         checked: settings.size === name,
         click: () => resize(name),
+      })),
+    },
+    {
+      label: "Orientation",
+      submenu: [
+        [false, "Standard"],
+        [true, "Mirror My Hands"],
+      ].map(([mirror, label]) => ({
+        label,
+        type: "radio",
+        checked: Boolean(settings.mirrored) === mirror,
+        click: () => {
+          settings.mirrored = mirror;
+          saveSettings();
+          call(`tabby.mirrored(${mirror})`);
+        },
       })),
     },
     {
