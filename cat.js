@@ -3090,6 +3090,7 @@ export function createClackTabby(className = "clack-pet") {
   let mouseY = MOUSE_BASE_Y;
   let targetMouseX = initLayout.mouseBaseX;
   let targetMouseY = MOUSE_BASE_Y;
+  let mousingUntil = 0;
   let clickKind = null;
   let clickUntil = 0;
   let pawLX = initLayout.restPawL.x;
@@ -3134,6 +3135,7 @@ export function createClackTabby(className = "clack-pet") {
     pressedKeys.clear();
     strikeSide = null;
     strikeUntil = 0;
+    mousingUntil = 0;
     strikeTarget = { x: layout.restPawL.x, y: layout.restPawL.y };
     pawLX = layout.restPawL.x;
     pawLY = layout.restPawL.y;
@@ -3163,6 +3165,7 @@ export function createClackTabby(className = "clack-pet") {
     }
     clearKeyQueue();
     strikeUntil = 0;
+    mousingUntil = 0;
     cursorActiveUntil = 0;
     bubbles.length = 0;
     handover = { from: defender, to: next, start: now };
@@ -3179,6 +3182,7 @@ export function createClackTabby(className = "clack-pet") {
     markActive(now);
     pressedKeys.set(cap.id, now + 185);
     if (handover && now - handover.start < HANDOVER_MS) return;
+    mousingUntil = 0;
     const layout = deskLayout(mirrored);
     const side =
       cap.hand === "space"
@@ -3260,16 +3264,23 @@ export function createClackTabby(className = "clack-pet") {
   });
   const useMouse = (nx, ny, click = null) => {
     const now = performance.now();
+    markActive(now);
     const layout = deskLayout(mirrored);
     const cx = clamp(nx, 0, 1);
     const cy = clamp(ny, 0, 1);
     targetMouseX = layout.mouseBaseX + (cx - 0.5) * 26;
     targetMouseY = MOUSE_BASE_Y + (cy - 0.5) * 20;
     if (click) {
-      markActive(now);
       clickKind = click;
       clickUntil = now + 260;
       clickRings.push({ x: targetMouseX, y: targetMouseY, age: 0 });
+    }
+    if (handover && now - handover.start < HANDOVER_MS) return;
+    mousingUntil = now + 900;
+    const mouseDir = layout.mouseBaseX < layout.hipX ? -1 : 1;
+    if (now >= strikeUntil) {
+      targetLeanX = mouseDir * 28 + (cx - 0.5) * 8;
+      targetTilt = mouseDir * 0.055;
     }
     if (now >= cursorActiveUntil) {
       chaseCursor(cx * LOGICAL_W, cy * LOGICAL_H);
@@ -3282,6 +3293,7 @@ export function createClackTabby(className = "clack-pet") {
     if (mode !== "idle") markActive(now);
     if (mode === "done") {
       happyUntil = now + 2400;
+      mousingUntil = 0;
       strikeUntil = 0;
       return;
     }
@@ -3382,10 +3394,12 @@ export function createClackTabby(className = "clack-pet") {
     }
     const isTyping = !hp && now < strikeUntil;
     const isChasing = !hp && !isTyping && now < cursorActiveUntil;
+    const isMousing = !hp && !isTyping && now < mousingUntil;
+    const mouseOnLeft = layout.mouseBaseX < layout.hipX;
     const kCursor = 1 - Math.exp(-22 * dt);
     smoothCursorX = lerp(smoothCursorX, cursorLX, kCursor);
     smoothCursorY = lerp(smoothCursorY, cursorLY, kCursor);
-    if (!isTyping && now >= errorUntil) {
+    if (!isTyping && !isMousing && now >= errorUntil) {
       targetLeanX = 0;
       targetTilt = now < happyUntil ? Math.sin(now * 0.01) * 0.04 : 0;
       targetPupilX = Math.sin(now * 0.0009) * 0.16;
@@ -3454,6 +3468,10 @@ export function createClackTabby(className = "clack-pet") {
       kSpring,
     );
     if (chaseAmt < 0.002 && !isChasing) chaseAmt = 0;
+    const tap =
+      now < clickUntil
+        ? Math.sin(((clickUntil - now) / 260) * Math.PI) * 3.5
+        : 0;
     let awakeLX = layout.restPawL.x;
     let awakeLY = layout.restPawL.y;
     let awakeRX = layout.restPawR.x;
@@ -3469,6 +3487,14 @@ export function createClackTabby(className = "clack-pet") {
         awakeRX = strikeTarget.x;
         awakeRY = strikeTarget.y;
         awakeLY = layout.restPawL.y - 12;
+      }
+    } else if (isMousing) {
+      if (mouseOnLeft) {
+        awakeLX = mouseX + 4;
+        awakeLY = mouseY - 4 + tap;
+      } else {
+        awakeRX = mouseX - 4;
+        awakeRY = mouseY - 4 + tap;
       }
     }
     const desLX = lerp(awakeLX, layout.sleepPawLX, sleepAmt);
@@ -3594,8 +3620,12 @@ export function createClackTabby(className = "clack-pet") {
         chaseAmt,
       );
       drawDeskAndRings();
-      drawForeleg(ctx, c, headX - 24, headY + 100, pawLX, pawLY, "L");
-      drawForeleg(ctx, c, headX + 24, headY + 100, pawRX, pawRY, "R");
+      const sLX = isMousing && mouseOnLeft ? headX - 34 : headX - 24;
+      const sLY = isMousing && mouseOnLeft ? headY + 90 : headY + 100;
+      const sRX = isMousing && !mouseOnLeft ? headX + 34 : headX + 24;
+      const sRY = isMousing && !mouseOnLeft ? headY + 90 : headY + 100;
+      drawForeleg(ctx, c, sLX, sLY, pawLX, pawLY, "L");
+      drawForeleg(ctx, c, sRX, sRY, pawRX, pawRY, "R");
     } else {
       // Continuous sleeping loaf curl: zero Z-order swaps as head lowers to paws.
       ctx.fillStyle = "rgba(0, 0, 0, 0.15)";
@@ -3638,10 +3668,14 @@ export function createClackTabby(className = "clack-pet") {
         chaseAmt * (1 - sleepAmt),
       );
       drawDeskAndRings();
-      const sLX = lerp(awakeHeadX - 24, layout.sleepShLX, sleepAmt);
-      const sLY = lerp(awakeHeadY + 100, 289, sleepAmt);
-      const sRX = lerp(awakeHeadX + 24, layout.sleepShRX, sleepAmt);
-      const sRY = lerp(awakeHeadY + 100, 289, sleepAmt);
+      const awakeSLX = isMousing && mouseOnLeft ? awakeHeadX - 34 : awakeHeadX - 24;
+      const awakeSLY = isMousing && mouseOnLeft ? awakeHeadY + 90 : awakeHeadY + 100;
+      const awakeSRX = isMousing && !mouseOnLeft ? awakeHeadX + 34 : awakeHeadX + 24;
+      const awakeSRY = isMousing && !mouseOnLeft ? awakeHeadY + 90 : awakeHeadY + 100;
+      const sLX = lerp(awakeSLX, layout.sleepShLX, sleepAmt);
+      const sLY = lerp(awakeSLY, 289, sleepAmt);
+      const sRX = lerp(awakeSRX, layout.sleepShRX, sleepAmt);
+      const sRY = lerp(awakeSRY, 289, sleepAmt);
       const armW = lerp(24, 18.5, sleepAmt);
       drawForeleg(ctx, c, sLX, sLY, pawLX, pawLY, "L", armW);
       drawForeleg(ctx, c, sRX, sRY, pawRX, pawRY, "R", armW);
@@ -3669,6 +3703,7 @@ export function createClackTabby(className = "clack-pet") {
       handover = null;
       clearKeyQueue();
       strikeUntil = 0;
+      mousingUntil = 0;
       cursorActiveUntil = 0;
       lastActivityAt = performance.now() - napDelayMs - 100;
     },

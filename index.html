@@ -89,6 +89,7 @@ document.addEventListener("keydown", (e) => {
 });
 let lastMove = 0;
 document.addEventListener("mousemove", (e) => {
+  if (e.target.closest?.(".coat-btn, .orient-btn")) return;
   const now = performance.now();
   if (now - lastMove < 28) return;
   lastMove = now;
