@@ -5,8 +5,8 @@ style of the [Clack-Clack](https://github.com/Chingyim/Clack-Clack) desktop pet.
 
 - Type and it presses the same keys (the keycaps pop up as it types).
 - Choose **Standard** (default cat-perspective desk) or **Mirror My Hands** (left-hand keys on the left paw, right-hand keys and wireless mouse on the right).
-- Move, click, right-click or scroll and its mouse-side paw grabs, slides and clicks the wireless mouse while its eyes smoothly follow your cursor anywhere on screen.
-- Stroke the cat's head with your cursor to pet it (it squints happily, leans into the stroke, and floats pink hearts).
+- Move, click, right-click or scroll and Tabby leans toward the wireless mouse, reaching with the nearest paw. The shoulder eases back when you stop.
+- Stroke the cat’s head and it squints happily and floats pink hearts while keeping its paw on the mouse.
 - Leave it idle for slow blinks, tail-tip flicks, and a yawn before it curls into a sleeping loaf with floating `z`/`Z`s until woken.
 - Switch between a grey tabby, orange tabby or black cat for a full-scale cat confrontation handover.
 
@@ -58,11 +58,16 @@ older build), reset its permission and allow it again:
 **https://peihan-huo.github.io/tabby-typist/** — type anywhere on the page,
 or move and click the mouse.
 
+## Tests
+
+Run `node --test cat.test.mjs` with Node.js 24. The tests use a simulated
+clock and a recording canvas and need no packages.
+
 ## Files
 
 | File                       | What it is                                                         |
 | -------------------------- | ------------------------------------------------------------------ |
-| `cat.js`                   | The cat: drawn with the Canvas 2D API at 60 fps, no images or libraries |
+| `cat.js`                   | The cat: drawn with Canvas 2D at display speed during interaction and up to 15 fps at rest |
 | `index.html`               | The browser page                                                   |
 | `desktop/TabbyTypist.swift`| The macOS app: a transparent window showing the cat, plus the menu |
 | `desktop/pet.html`         | The page both desktop apps show (`cat.js` is pasted in at launch)  |

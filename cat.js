@@ -1,4 +1,4 @@
-// Tabby Typist: a cat at a keyboard and mouse, drawn with Canvas 2D at 60 fps.
+// Tabby Typist: a cat at a keyboard and mouse, drawn with Canvas 2D.
 //
 //   const cat = createClackTabby();      // a <canvas> in cat.el
 //   cat.pressKey("a");                   // type a key
@@ -1094,7 +1094,7 @@ function strokeLimb(ctx, c, path, sx, sy, ex, ey, width) {
   path();
   ctx.lineWidth = width * 0.38;
   ctx.globalAlpha = 0.35;
-  ctx.strokeStyle = c.furLight;
+  ctx.strokeStyle = fadeIn(ctx, c.furLight, sx, sy, ex, ey);
   ctx.stroke();
   ctx.restore();
   ctx.restore();
@@ -3126,7 +3126,7 @@ export function createClackTabby(className = "clack-pet") {
   canvas.setAttribute("aria-hidden", "true");
   let mirrored = activeMirrored;
   let activeSet = mirrored ? MIRRORED_KEYS : STANDARD_KEYS;
-  let initLayout = deskLayout(mirrored);
+  let layout = deskLayout(mirrored);
   let leanX = 0;
   let targetLeanX = 0;
   let headTilt = 0;
@@ -3135,19 +3135,22 @@ export function createClackTabby(className = "clack-pet") {
   let pupilY = 0.22;
   let targetPupilX = 0;
   let targetPupilY = 0.22;
-  let mouseX = initLayout.mouseBaseX;
+  let mouseX = layout.mouseBaseX;
   let mouseY = MOUSE_BASE_Y;
-  let targetMouseX = initLayout.mouseBaseX;
+  let targetMouseX = layout.mouseBaseX;
   let targetMouseY = MOUSE_BASE_Y;
   let mousingUntil = 0;
+  let reach = 0;
+  let keyboard = null;
+  let lastPaint = -Infinity;
   let clickKind = null;
   let clickUntil = 0;
-  let pawLX = initLayout.restPawL.x;
-  let pawLY = initLayout.restPawL.y;
-  let pawRX = initLayout.restPawR.x;
-  let pawRY = initLayout.restPawR.y;
+  let pawLX = layout.restPawL.x;
+  let pawLY = layout.restPawL.y;
+  let pawRX = layout.restPawR.x;
+  let pawRY = layout.restPawR.y;
   let strikeSide = null;
-  let strikeTarget = { x: initLayout.restPawL.x, y: initLayout.restPawL.y };
+  let strikeTarget = { x: layout.restPawL.x, y: layout.restPawL.y };
   let strikeUntil = 0;
   let nextHand = "L";
   let happyUntil = 0;
@@ -3161,15 +3164,15 @@ export function createClackTabby(className = "clack-pet") {
   let petUntil = 0;
   let petAmt = 0;
   let nextHeartAt = 0;
-  let headAt = { x: initLayout.hipX, y: 104 };
+  let headAt = { x: layout.hipX, y: 104 };
   let lastActivityAt = performance.now();
   let sleepAmt = 0;
   let nextZAt = 0;
   let zBigToggle = false;
   let handover = null;
-  let cursorLX = initLayout.hipX;
+  let cursorLX = layout.hipX;
   let cursorLY = 140;
-  let smoothCursorX = initLayout.hipX;
+  let smoothCursorX = layout.hipX;
   let smoothCursorY = 140;
   let cursorActiveUntil = 0;
   let hasCursorPos = false;
@@ -3188,7 +3191,10 @@ export function createClackTabby(className = "clack-pet") {
     if (mirrored === next) return;
     mirrored = next;
     activeSet = mirrored ? MIRRORED_KEYS : STANDARD_KEYS;
-    const layout = deskLayout(mirrored);
+    layout = deskLayout(mirrored);
+    keyboard = null;
+    lastPaint = -Infinity;
+    reach = leanX = targetLeanX = headTilt = targetTilt = 0;
     clearKeyQueue();
     pressedKeys.clear();
     strikeSide = null;
@@ -3242,7 +3248,6 @@ export function createClackTabby(className = "clack-pet") {
     pressedKeys.set(cap.id, now + 185);
     if (handover && now - handover.start < HANDOVER_MS) return;
     mousingUntil = 0;
-    const layout = deskLayout(mirrored);
     const side =
       cap.hand === "space"
         ? nextHand
@@ -3329,7 +3334,6 @@ export function createClackTabby(className = "clack-pet") {
   const useMouse = (nx, ny, click = null) => {
     const now = performance.now();
     markActive(now);
-    const layout = deskLayout(mirrored);
     const cx = clamp(nx, 0, 1);
     const cy = clamp(ny, 0, 1);
     targetMouseX = layout.mouseBaseX + (cx - 0.5) * 16;
@@ -3340,14 +3344,8 @@ export function createClackTabby(className = "clack-pet") {
       clickRings.push({ x: targetMouseX, y: targetMouseY, age: 0 });
     }
     if (handover && now - handover.start < HANDOVER_MS) return;
-    if (now >= petUntil) {
-      mousingUntil = now + 900;
-      const mouseDir = layout.mouseBaseX < layout.hipX ? -1 : 1;
-      if (now >= strikeUntil) {
-        targetLeanX = mouseDir * 28 + (cx - 0.5) * 8;
-        targetTilt = mouseDir * 0.055;
-      }
-    }
+    // A stroke on the head can overlap a reach for the mouse.
+    mousingUntil = now + 900;
     if (now >= cursorActiveUntil) {
       chaseCursor(cx * LOGICAL_W, cy * LOGICAL_H);
     }
@@ -3429,7 +3427,6 @@ export function createClackTabby(className = "clack-pet") {
   let destroyed = false;
   const frame = (now) => {
     if (destroyed) return;
-    const layout = deskLayout(mirrored);
     const dt = Math.min(0.05, Math.max(0.001, (now - lastT) / 1000));
     lastT = now;
     const c = activeCoat;
@@ -3439,6 +3436,8 @@ export function createClackTabby(className = "clack-pet") {
     const pw = Math.round(cw * dpr);
     const ph = Math.round(ch * dpr);
     if (canvas.width !== pw || canvas.height !== ph) {
+      keyboard = null;
+      lastPaint = -Infinity;
       canvas.width = pw;
       canvas.height = ph;
     }
@@ -3461,22 +3460,29 @@ export function createClackTabby(className = "clack-pet") {
     const isTyping = !hp && now < strikeUntil;
     const isPetted = !hp && !isTyping && now < petUntil;
     const isChasing = !hp && !isTyping && now < cursorActiveUntil;
-    const isMousing = !hp && !isTyping && !isPetted && now < mousingUntil;
+    const isMousing = !hp && !isTyping && now < mousingUntil;
     const mouseOnLeft = layout.mouseBaseX < layout.hipX;
     const kCursor = 1 - Math.exp(-22 * dt);
     smoothCursorX = lerp(smoothCursorX, cursorLX, kCursor);
     smoothCursorY = lerp(smoothCursorY, cursorLY, kCursor);
-    if (!isTyping && !isMousing && now >= errorUntil) {
-      targetLeanX = 0;
-      targetTilt = isPetted
-        ? clamp((smoothCursorX - headAt.x) * 0.0016, -0.08, 0.08) +
-          Math.sin(now * 0.004) * 0.02
-        : now < happyUntil
-          ? Math.sin(now * 0.01) * 0.04
-          : 0;
+    if (!isTyping && now >= errorUntil) {
+      // Resolve this per frame so a move during a keystroke takes effect
+      // as soon as the paw is free, even without another pointer event.
+      const direction = mouseOnLeft ? -1 : 1;
+      targetLeanX = isMousing
+        ? direction * 28 + (targetMouseX - layout.mouseBaseX) / 2
+        : 0;
+      targetTilt = isMousing ? direction * 0.055 : 0;
+      if (isPetted) {
+        targetTilt +=
+          clamp((smoothCursorX - headAt.x) * 0.0016, -0.08, 0.08) +
+          Math.sin(now * 0.004) * 0.02;
+      } else if (!isMousing && now < happyUntil) {
+        targetTilt = Math.sin(now * 0.01) * 0.04;
+      }
       targetPupilX = Math.sin(now * 0.0009) * 0.16;
       targetPupilY = 0.22;
-      if (!hp && !isChasing) {
+      if (!hp && !isChasing && !isMousing) {
         targetMouseX = layout.mouseBaseX;
         targetMouseY = MOUSE_BASE_Y;
       }
@@ -3503,6 +3509,7 @@ export function createClackTabby(className = "clack-pet") {
         : 0;
     const kSpring = 1 - Math.exp(-16 * dt);
     const kPaw = 1 - Math.exp(-26 * dt);
+    reach = lerp(reach, isMousing ? 10 : 0, kSpring);
     leanX = lerp(leanX, targetLeanX, kSpring);
     headTilt = lerp(headTilt, targetTilt, kSpring);
     pupilX = lerp(pupilX, targetPupilX, kSpring);
@@ -3665,6 +3672,19 @@ export function createClackTabby(className = "clack-pet") {
       clickRings[i].age += dt;
       if (clickRings[i].age > 0.38) clickRings.splice(i, 1);
     }
+    // Keep input and physics on the display clock, but paint slow breathing
+    // and tail sways at 15 fps. A new interaction paints on the next frame.
+    const active =
+      hp || isTyping || isMousing || isPetted || isChasing ||
+      now < Math.max(strikeUntil + 300, mousingUntil + 300, happyUntil, errorUntil) ||
+      chaseAmt > 0.002 || petAmt > 0 || bubbles.length || clickRings.length ||
+      hearts.length || blink || twitch || flick || yawn ||
+      (sleepAmt > 0 && sleepAmt < 0.995) || now - lastActivityAt < 300;
+    if (!active && now - lastPaint < 1000 / 15 - 0.5) {
+      raf = window.requestAnimationFrame(frame);
+      return;
+    }
+    lastPaint = now;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, pw, ph);
     const scale = Math.min(pw / LOGICAL_W, ph / LOGICAL_H);
@@ -3678,7 +3698,35 @@ export function createClackTabby(className = "clack-pet") {
     );
     const pulse = now < clickUntil ? clamp((clickUntil - now) / 260, 0, 1) : 0;
     const drawDeskAndRings = () => {
-      drawKeyboard(ctx, layout, activeSet.keycaps, pressedKeys, now);
+      // Cache only the unpressed keyboard strip, at the exact device-pixel
+      // resolution and offset used on the main canvas. Keys animate live.
+      for (const [key, expires] of pressedKeys) {
+        if (expires <= now) pressedKeys.delete(key);
+      }
+      if (!pressedKeys.size && !keyboard) {
+        const strip = document.createElement("canvas");
+        strip.width = pw;
+        const height = Math.ceil((LOGICAL_H - KB_TOP_Y + 8) * scale) + 1;
+        strip.height = Math.min(ph, height);
+        const layer = strip.getContext("2d");
+        if (layer) {
+          layer.setTransform(
+            scale, 0, 0, scale,
+            (pw - LOGICAL_W * scale) / 2,
+            strip.height - LOGICAL_H * scale,
+          );
+          drawKeyboard(layer, layout, activeSet.keycaps, pressedKeys, now);
+          keyboard = strip;
+        }
+      }
+      if (pressedKeys.size || !keyboard) {
+        drawKeyboard(ctx, layout, activeSet.keycaps, pressedKeys, now);
+      } else {
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(keyboard, 0, ph - keyboard.height);
+        ctx.restore();
+      }
       drawMouse(ctx, layout, mouseX, mouseY, clickKind, pulse);
       for (const r of clickRings) {
         const p = r.age / 0.38;
@@ -3747,12 +3795,6 @@ export function createClackTabby(className = "clack-pet") {
         yawn,
       );
       drawDeskAndRings();
-      const sLX = isMousing && mouseOnLeft ? headX - 34 : headX - 24;
-      const sLY = isMousing && mouseOnLeft ? headY + 90 : headY + 100;
-      const sRX = isMousing && !mouseOnLeft ? headX + 34 : headX + 24;
-      const sRY = isMousing && !mouseOnLeft ? headY + 90 : headY + 100;
-      drawForeleg(ctx, c, sLX, sLY, pawLX, pawLY, "L");
-      drawForeleg(ctx, c, sRX, sRY, pawRX, pawRY, "R");
     } else {
       // Continuous sleeping loaf curl: zero Z-order swaps as head lowers to paws.
       ctx.fillStyle = "rgba(0, 0, 0, 0.15)";
@@ -3804,14 +3846,16 @@ export function createClackTabby(className = "clack-pet") {
         yawn,
       );
       drawDeskAndRings();
-      const awakeSLX = isMousing && mouseOnLeft ? awakeHeadX - 34 : awakeHeadX - 24;
-      const awakeSLY = isMousing && mouseOnLeft ? awakeHeadY + 90 : awakeHeadY + 100;
-      const awakeSRX = isMousing && !mouseOnLeft ? awakeHeadX + 34 : awakeHeadX + 24;
-      const awakeSRY = isMousing && !mouseOnLeft ? awakeHeadY + 90 : awakeHeadY + 100;
-      const sLX = lerp(awakeSLX, layout.sleepShLX, sleepAmt);
-      const sLY = lerp(awakeSLY, 289, sleepAmt);
-      const sRX = lerp(awakeSRX, layout.sleepShRX, sleepAmt);
-      const sRY = lerp(awakeSRY, 289, sleepAmt);
+    }
+    if (!hp) {
+      // Ease the shoulder out and up with the torso, including the return
+      // to the keyboard and the transition between sitting and sleeping.
+      const left = mouseOnLeft ? reach : 0;
+      const right = mouseOnLeft ? 0 : reach;
+      const sLX = lerp(awakeHeadX - 24 - left, layout.sleepShLX, sleepAmt);
+      const sLY = lerp(awakeHeadY + 100 - left, 289, sleepAmt);
+      const sRX = lerp(awakeHeadX + 24 + right, layout.sleepShRX, sleepAmt);
+      const sRY = lerp(awakeHeadY + 100 - right, 289, sleepAmt);
       const armW = lerp(24, 18.5, sleepAmt);
       drawForeleg(ctx, c, sLX, sLY, pawLX, pawLY, "L", armW);
       drawForeleg(ctx, c, sRX, sRY, pawRX, pawRY, "R", armW);
@@ -3859,6 +3903,7 @@ export function createClackTabby(className = "clack-pet") {
       ).sleeping,
     destroy: () => {
       destroyed = true;
+      keyboard = null;
       coatListeners.delete(onCoatChange);
       mirrorListeners.delete(applyMirrored);
       window.removeEventListener?.("pointermove", onWindowPointerMove);
