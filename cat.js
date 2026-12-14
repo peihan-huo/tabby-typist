@@ -65,14 +65,14 @@ export function deskLayout(mirrored = false) {
     return {
       hipX: 204,
       tailDir: -1,
-      mouseBaseX: 354,
+      mouseBaseX: 368,
       mouseTilt: -0.28,
       leftClickX: -24,
       rightClickX: 0,
-      kbTopL: 52,
-      kbTopR: 314,
-      kbBotL: 36,
-      kbBotR: 330,
+      kbTopL: 44,
+      kbTopR: 306,
+      kbBotL: 28,
+      kbBotR: 322,
       restPawL: { x: 181, y: 308 },
       restPawR: { x: 235, y: 308 },
       sleepPawLX: 192,
@@ -85,20 +85,20 @@ export function deskLayout(mirrored = false) {
       bubbleRX: 246,
       bubbleRSpan: 26,
       bubbleRVX: 10,
-      splitX: 173,
+      splitX: 165,
     };
   }
   return {
     hipX: DEFAULT_HIP_X,
     tailDir: 1,
-    mouseBaseX: 86,
+    mouseBaseX: 72,
     mouseTilt: 0.28,
     leftClickX: 0,
     rightClickX: -24,
-    kbTopL: 126,
-    kbTopR: 388,
-    kbBotL: 110,
-    kbBotR: 404,
+    kbTopL: 134,
+    kbTopR: 396,
+    kbBotL: 118,
+    kbBotR: 412,
     restPawL: { x: 205, y: 308 },
     restPawR: { x: 259, y: 308 },
     sleepPawLX: 214,
@@ -111,7 +111,7 @@ export function deskLayout(mirrored = false) {
     bubbleRX: 312,
     bubbleRSpan: 36,
     bubbleRVX: 18,
-    splitX: 267,
+    splitX: 275,
   };
 }
 
@@ -3268,8 +3268,8 @@ export function createClackTabby(className = "clack-pet") {
     const layout = deskLayout(mirrored);
     const cx = clamp(nx, 0, 1);
     const cy = clamp(ny, 0, 1);
-    targetMouseX = layout.mouseBaseX + (cx - 0.5) * 26;
-    targetMouseY = MOUSE_BASE_Y + (cy - 0.5) * 20;
+    targetMouseX = layout.mouseBaseX + (cx - 0.5) * 16;
+    targetMouseY = MOUSE_BASE_Y + (cy - 0.5) * 14;
     if (click) {
       clickKind = click;
       clickUntil = now + 260;
