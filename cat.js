@@ -784,6 +784,7 @@ function drawFace(
   happy,
   gaze = null,
   gazeAmt = 0,
+  yawn = 0,
 ) {
   ctx.save();
   ctx.translate(hx, hy);
@@ -930,6 +931,23 @@ function drawFace(
       ctx.lineTo(s * x2, y2);
       ctx.stroke();
     }
+  }
+  if (yawn > 0.02) {
+    // A yawn: the mouth opens into a small oval with a pink tongue.
+    const rx = 1.5 + 6.5 * yawn;
+    const ry = 1 + 10 * yawn;
+    const my = 23.5 + ry;
+    ctx.beginPath();
+    ctx.ellipse(0, my, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "#5b2a33";
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = c.outline;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(0, my + ry * 0.55, rx * 0.7, ry * 0.38, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "#e98a9a";
+    ctx.fill();
   }
   ctx.restore();
 }
@@ -1141,10 +1159,11 @@ function drawForeleg(ctx, c, sx, sy, px, py, side, W = 24) {
   drawPaw(ctx, c, px + ux * 3, py + uy * 3, ux, uy);
 }
 /** The striped tail curling out behind the outer hip (tucks low when napping). */
-function drawTail(ctx, c, layout, now, sleepAmt = 0, breath = 0) {
+function drawTail(ctx, c, layout, now, sleepAmt = 0, breath = 0, flick = 0) {
   const calm = 1 - sleepAmt * 0.86;
   const sway = Math.sin(now * 0.003) * 10 * calm;
-  const tip = Math.sin(now * 0.003 - 0.9) * 13 * calm;
+  // A flick lifts and curls the tip for a moment.
+  const tip = Math.sin(now * 0.003 - 0.9) * 13 * calm - flick * 20;
   const d = layout.tailDir;
   const x0 = layout.hipX + d * lerp(58, 60, sleepAmt);
   const y0 = lerp(277, 286, sleepAmt);
@@ -1152,8 +1171,8 @@ function drawTail(ctx, c, layout, now, sleepAmt = 0, breath = 0) {
   const y3 = lerp(222 + tip, 281 + breath * 1.4, sleepAmt);
   const c1x = layout.hipX + d * lerp(102, 92, sleepAmt);
   const c1y = lerp(286 + sway * 0.3, 296, sleepAmt);
-  const c2x = layout.hipX + d * lerp(104, 120, sleepAmt);
-  const c2y = lerp(214 + sway, 294 + breath, sleepAmt);
+  const c2x = layout.hipX + d * lerp(104 - flick * 10, 120, sleepAmt);
+  const c2y = lerp(214 + sway - flick * 6, 294 + breath, sleepAmt);
   const path = () => {
     ctx.beginPath();
     ctx.moveTo(x0, y0);
@@ -3069,6 +3088,36 @@ function drawBubbles(ctx, bubbles) {
     ctx.restore();
   }
 }
+const HEART_LIFE = 1.5;
+const BLINK_MS = 145;
+const SLOW_BLINK_MS = 720;
+const TWITCH_MS = 210;
+const FLICK_MS = 520;
+const YAWN_MS = 1500;
+const PET_HOLD_MS = 650;
+/** Small pink hearts floating up from the cat's head while it is being petted. */
+function drawHearts(ctx, hearts) {
+  for (const h of hearts) {
+    const t = clamp(h.age / HEART_LIFE, 0, 1);
+    const alpha = smoothstep(0, 0.12, t) * (1 - smoothstep(0.55, 1, t));
+    const size = 0.75 + 0.25 * smoothstep(0, 0.2, t);
+    ctx.save();
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.translate(h.x + Math.sin(h.age * 3.2 + h.phase) * 4, h.y);
+    ctx.scale(size, size);
+    ctx.beginPath();
+    ctx.moveTo(0, 7);
+    ctx.bezierCurveTo(-14, -2, -7, -13, 0, -5);
+    ctx.bezierCurveTo(7, -13, 14, -2, 0, 7);
+    ctx.closePath();
+    ctx.fillStyle = "#f27c97";
+    ctx.fill();
+    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = "#b8485f";
+    ctx.stroke();
+    ctx.restore();
+  }
+}
 /** Creates a live 60fps procedural Clack-Clack cat `<canvas>` companion, drawn
  * in the page's current coat (see `setCoat`). */
 export function createClackTabby(className = "clack-pet") {
@@ -3104,7 +3153,15 @@ export function createClackTabby(className = "clack-pet") {
   let happyUntil = 0;
   let errorUntil = 0;
   let nextBlinkAt = performance.now() + 2200;
+  let blinkMs = BLINK_MS;
   let nextTwitchAt = performance.now() + 3400;
+  let nextFlickAt = performance.now() + 5200;
+  let yawnAt = null;
+  let yawned = false;
+  let petUntil = 0;
+  let petAmt = 0;
+  let nextHeartAt = 0;
+  let headAt = { x: initLayout.hipX, y: 104 };
   let lastActivityAt = performance.now();
   let sleepAmt = 0;
   let nextZAt = 0;
@@ -3119,6 +3176,7 @@ export function createClackTabby(className = "clack-pet") {
   let chaseAmt = 0;
   const pressedKeys = new Map();
   const bubbles = [];
+  const hearts = [];
   const sleepZs = [];
   const clickRings = [];
   const keyTimers = [];
@@ -3136,6 +3194,7 @@ export function createClackTabby(className = "clack-pet") {
     strikeSide = null;
     strikeUntil = 0;
     mousingUntil = 0;
+    headAt = { x: layout.hipX, y: 104 };
     strikeTarget = { x: layout.restPawL.x, y: layout.restPawL.y };
     pawLX = layout.restPawL.x;
     pawLY = layout.restPawL.y;
@@ -3241,6 +3300,11 @@ export function createClackTabby(className = "clack-pet") {
     hasCursorPos = true;
     markActive(now);
     cursorActiveUntil = now + 1450;
+    const dx = lx - headAt.x;
+    const dy = ly - headAt.y;
+    if (Math.abs(dx) < 50 && dy >= -72 && dy < 36) {
+      petUntil = now + PET_HOLD_MS;
+    }
     return true;
   };
   const leaveCursor = () => {
@@ -3276,11 +3340,13 @@ export function createClackTabby(className = "clack-pet") {
       clickRings.push({ x: targetMouseX, y: targetMouseY, age: 0 });
     }
     if (handover && now - handover.start < HANDOVER_MS) return;
-    mousingUntil = now + 900;
-    const mouseDir = layout.mouseBaseX < layout.hipX ? -1 : 1;
-    if (now >= strikeUntil) {
-      targetLeanX = mouseDir * 28 + (cx - 0.5) * 8;
-      targetTilt = mouseDir * 0.055;
+    if (now >= petUntil) {
+      mousingUntil = now + 900;
+      const mouseDir = layout.mouseBaseX < layout.hipX ? -1 : 1;
+      if (now >= strikeUntil) {
+        targetLeanX = mouseDir * 28 + (cx - 0.5) * 8;
+        targetTilt = mouseDir * 0.055;
+      }
     }
     if (now >= cursorActiveUntil) {
       chaseCursor(cx * LOGICAL_W, cy * LOGICAL_H);
@@ -3393,15 +3459,21 @@ export function createClackTabby(className = "clack-pet") {
       pawRY = layout.restPawR.y;
     }
     const isTyping = !hp && now < strikeUntil;
+    const isPetted = !hp && !isTyping && now < petUntil;
     const isChasing = !hp && !isTyping && now < cursorActiveUntil;
-    const isMousing = !hp && !isTyping && now < mousingUntil;
+    const isMousing = !hp && !isTyping && !isPetted && now < mousingUntil;
     const mouseOnLeft = layout.mouseBaseX < layout.hipX;
     const kCursor = 1 - Math.exp(-22 * dt);
     smoothCursorX = lerp(smoothCursorX, cursorLX, kCursor);
     smoothCursorY = lerp(smoothCursorY, cursorLY, kCursor);
     if (!isTyping && !isMousing && now >= errorUntil) {
       targetLeanX = 0;
-      targetTilt = now < happyUntil ? Math.sin(now * 0.01) * 0.04 : 0;
+      targetTilt = isPetted
+        ? clamp((smoothCursorX - headAt.x) * 0.0016, -0.08, 0.08) +
+          Math.sin(now * 0.004) * 0.02
+        : now < happyUntil
+          ? Math.sin(now * 0.01) * 0.04
+          : 0;
       targetPupilX = Math.sin(now * 0.0009) * 0.16;
       targetPupilY = 0.22;
       if (!hp && !isChasing) {
@@ -3415,6 +3487,20 @@ export function createClackTabby(className = "clack-pet") {
     const kSleep = 1 - Math.exp(-(idleState.sleeping ? 3.2 : 12) * dt);
     sleepAmt = hp ? 0 : lerp(sleepAmt, idleState.sleeping ? 1 : 0, kSleep);
     if (sleepAmt < 0.003 && !idleState.sleeping) sleepAmt = 0;
+    // One yawn as the cat gets drowsy, before it curls up into a nap.
+    if (idleState.drowsy === 0 && sleepAmt === 0) {
+      yawned = false;
+      yawnAt = null;
+    } else if (!yawned && idleState.drowsy > 0.2 && !isTyping && !hp) {
+      yawned = true;
+      yawnAt = now;
+    }
+    const yawn =
+      yawnAt !== null && now - yawnAt < YAWN_MS
+        ? smoothstep(0, 0.3, (now - yawnAt) / YAWN_MS) *
+          (1 - smoothstep(0.7, 1, (now - yawnAt) / YAWN_MS)) *
+          (1 - sleepAmt)
+        : 0;
     const kSpring = 1 - Math.exp(-16 * dt);
     const kPaw = 1 - Math.exp(-26 * dt);
     leanX = lerp(leanX, targetLeanX, kSpring);
@@ -3426,20 +3512,37 @@ export function createClackTabby(className = "clack-pet") {
     let blink = 0;
     if (now >= nextBlinkAt) {
       const e = now - nextBlinkAt;
-      if (e < 145) blink = Math.sin((e / 145) * Math.PI);
-      else nextBlinkAt = now + 2400 + Math.random() * 2600;
+      if (e < blinkMs) {
+        blink =
+          blinkMs > BLINK_MS
+            ? smoothstep(0, 180, e) * (1 - smoothstep(420, blinkMs, e))
+            : Math.sin((e / BLINK_MS) * Math.PI);
+      } else {
+        nextBlinkAt = now + 2400 + Math.random() * 2600;
+        blinkMs = Math.random() < 0.22 ? SLOW_BLINK_MS : BLINK_MS;
+      }
     }
+    let flick = 0;
+    if (now >= nextFlickAt) {
+      const e = now - nextFlickAt;
+      if (e < FLICK_MS) {
+        flick = Math.pow(Math.sin((e / FLICK_MS) * Math.PI), 2);
+      } else {
+        nextFlickAt = now + 6000 + Math.random() * 6000;
+      }
+    }
+    flick *= 1 - sleepAmt;
     let twitch = 0;
     if (now >= nextTwitchAt) {
       const e = now - nextTwitchAt;
-      if (e < 210) twitch = Math.sin((e / 210) * Math.PI * 2) * 0.13;
+      if (e < TWITCH_MS) twitch = Math.sin((e / TWITCH_MS) * Math.PI * 2) * 0.13;
       else nextTwitchAt = now + 3800 + Math.random() * 3400;
     }
     const breath = Math.sin(now * 0.0018);
     const drowsyNod = idleState.drowsy * (1 - sleepAmt);
     const awakeHeadX = layout.hipX + leanX;
     const bounce = now < happyUntil ? Math.abs(Math.sin(now * 0.009)) * -4 : 0;
-    const awakeHeadY = 104 + Math.sin(now * 0.0028) * 1.8 + bounce;
+    const awakeHeadY = 104 + Math.sin(now * 0.0028) * 1.8 + bounce - yawn * 5;
     const headX = lerp(
       awakeHeadX,
       layout.hipX - 4 * layout.tailDir,
@@ -3456,7 +3559,7 @@ export function createClackTabby(className = "clack-pet") {
       sleepAmt,
     );
     const drowsyLid = drowsyNod * (0.56 + 0.22 * Math.sin(now * 0.0024));
-    const usedBlink = Math.max(blink, drowsyLid, sleepAmt);
+    const usedBlink = Math.max(blink, drowsyLid, sleepAmt, yawn);
     const usedTwitch = twitch * (1 - sleepAmt * 0.65);
     const cp =
       isChasing || chaseAmt > 0.002
@@ -3464,10 +3567,33 @@ export function createClackTabby(className = "clack-pet") {
         : null;
     chaseAmt = lerp(
       chaseAmt,
-      isChasing && cp ? cp.engage * (1 - sleepAmt) : 0,
+      isChasing && !isPetted && cp ? cp.engage * (1 - sleepAmt) : 0,
       kSpring,
     );
     if (chaseAmt < 0.002 && !isChasing) chaseAmt = 0;
+    petAmt = lerp(petAmt, isPetted ? 1 : 0, kSpring);
+    if (petAmt < 0.01 && !isPetted) petAmt = 0;
+    headAt = { x: headX, y: headY };
+    const earRelax = petAmt * 0.16 + yawn * 0.12;
+    const content = now < happyUntil || petAmt > 0.5;
+    if (isPetted && petAmt > 0.5) {
+      if (now >= nextHeartAt && hearts.length < 3) {
+        hearts.push({
+          x: headX + (Math.random() - 0.5) * 56,
+          y: headY - 56,
+          age: 0,
+          phase: Math.random() * Math.PI * 2,
+        });
+        nextHeartAt = now + 800 + Math.random() * 400;
+      }
+    } else {
+      nextHeartAt = now + 200;
+    }
+    for (let i = hearts.length - 1; i >= 0; i--) {
+      hearts[i].age += dt;
+      hearts[i].y -= 22 * dt;
+      if (hearts[i].age >= HEART_LIFE) hearts.splice(i, 1);
+    }
     const tap =
       now < clickUntil
         ? Math.sin(((clickUntil - now) / 260) * Math.PI) * 3.5
@@ -3602,8 +3728,8 @@ export function createClackTabby(className = "clack-pet") {
       ctx.beginPath();
       ctx.ellipse(layout.hipX, BASE_Y + 3, 74, 9, 0, 0, Math.PI * 2);
       ctx.fill();
-      drawTail(ctx, c, layout, now);
-      drawEars(ctx, c, headX, headY, usedTilt, usedTwitch);
+      drawTail(ctx, c, layout, now, 0, 0, flick);
+      drawEars(ctx, c, headX, headY, usedTilt, usedTwitch, earRelax);
       drawBody(ctx, c, headX, headY, usedTilt, layout.hipX);
       drawHindPaws(ctx, c, layout.hipX);
       drawFace(
@@ -3615,9 +3741,10 @@ export function createClackTabby(className = "clack-pet") {
         pupilX,
         pupilY,
         usedBlink,
-        now < happyUntil,
+        content,
         cp,
         chaseAmt,
+        yawn,
       );
       drawDeskAndRings();
       const sLX = isMousing && mouseOnLeft ? headX - 34 : headX - 24;
@@ -3640,7 +3767,7 @@ export function createClackTabby(className = "clack-pet") {
         Math.PI * 2,
       );
       ctx.fill();
-      drawTail(ctx, c, layout, now, sleepAmt, breath);
+      drawTail(ctx, c, layout, now, sleepAmt, breath, flick);
       drawSleepingTorso(
         ctx,
         c,
@@ -3652,7 +3779,15 @@ export function createClackTabby(className = "clack-pet") {
         breath,
       );
       drawHindPaws(ctx, c, layout.hipX);
-      drawEars(ctx, c, headX, headY, usedTilt, usedTwitch, sleepAmt * 0.15);
+      drawEars(
+        ctx,
+        c,
+        headX,
+        headY,
+        usedTilt,
+        usedTwitch,
+        Math.max(sleepAmt * 0.15, earRelax),
+      );
       drawDetachedHead(ctx, c, headX, headY, usedTilt, sleepAmt);
       drawFace(
         ctx,
@@ -3666,6 +3801,7 @@ export function createClackTabby(className = "clack-pet") {
         false,
         cp,
         chaseAmt * (1 - sleepAmt),
+        yawn,
       );
       drawDeskAndRings();
       const awakeSLX = isMousing && mouseOnLeft ? awakeHeadX - 34 : awakeHeadX - 24;
@@ -3682,6 +3818,7 @@ export function createClackTabby(className = "clack-pet") {
     }
     drawSleepZs(ctx, c, sleepZs);
     drawBubbles(ctx, bubbles);
+    drawHearts(ctx, hearts);
     raf = window.requestAnimationFrame(frame);
   };
   raf = window.requestAnimationFrame(frame);
@@ -3699,6 +3836,10 @@ export function createClackTabby(className = "clack-pet") {
       !handover &&
       performance.now() >= strikeUntil &&
       performance.now() < cursorActiveUntil,
+    isPetted: () =>
+      !handover &&
+      performance.now() >= strikeUntil &&
+      performance.now() < petUntil,
     nap: () => {
       handover = null;
       clearKeyQueue();

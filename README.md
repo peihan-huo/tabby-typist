@@ -6,7 +6,8 @@ style of the [Clack-Clack](https://github.com/Chingyim/Clack-Clack) desktop pet.
 - Type and it presses the same keys (the keycaps pop up as it types).
 - Choose **Standard** (default cat-perspective desk) or **Mirror My Hands** (left-hand keys on the left paw, right-hand keys and wireless mouse on the right).
 - Move, click, right-click or scroll and its mouse-side paw grabs, slides and clicks the wireless mouse while its eyes smoothly follow your cursor anywhere on screen.
-- Leave it idle and it grows drowsy, curling into a sleeping loaf with floating `z`/`Z`s until woken.
+- Stroke the cat's head with your cursor to pet it (it squints happily, leans into the stroke, and floats pink hearts).
+- Leave it idle for slow blinks, tail-tip flicks, and a yawn before it curls into a sleeping loaf with floating `z`/`Z`s until woken.
 - Switch between a grey tabby, orange tabby or black cat for a full-scale cat confrontation handover.
 
 ## On your Windows desktop
