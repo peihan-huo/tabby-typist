@@ -1048,14 +1048,21 @@ function quadAt(sx, sy, cx, cy, px, py, t) {
   const l = Math.hypot(tx, ty) || 1;
   return [x, y, tx / l, ty / l];
 }
-/** A round sock paw at (x, y) pointing along (ux, uy), with toe creases. */
-function drawPaw(ctx, c, x, y, ux, uy) {
+/** A round sock paw at (x, y) pointing along (ux, uy), with toe creases.
+ * `curl` (0..1) tucks the toes under: the tip draws back, a knuckle line
+ * shows where they fold and the toe creases shorten. */
+function drawPaw(ctx, c, x, y, ux, uy, curl = 0) {
+  curl = clamp(curl, 0, 1);
+  const rx = 12 - 2.6 * curl;
+  const ry = 13.6 - 0.8 * curl;
+  const ox = -1.6 * curl;
+  const tip = ox + rx;
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(Math.atan2(uy, ux));
   ctx.beginPath();
-  ctx.ellipse(0, 0, 12, 13.6, 0, 0, Math.PI * 2);
-  const g = ctx.createRadialGradient(-3, -3, 2, 0, 0, 15);
+  ctx.ellipse(ox, 0, rx, ry, 0, 0, Math.PI * 2);
+  const g = ctx.createRadialGradient(ox - 3, -3, 2, ox, 0, 15);
   g.addColorStop(0, c.paw);
   g.addColorStop(1, c.pawShade);
   ctx.fillStyle = g;
@@ -1063,14 +1070,24 @@ function drawPaw(ctx, c, x, y, ux, uy) {
   ctx.lineWidth = 1.4;
   ctx.strokeStyle = c.outline;
   ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(11.5, -4.4);
-  ctx.lineTo(6.5, -3.2);
-  ctx.moveTo(11.5, 4.4);
-  ctx.lineTo(6.5, 3.2);
-  ctx.lineWidth = 1.2;
   ctx.lineCap = "round";
-  ctx.globalAlpha = 0.7;
+  ctx.lineWidth = 1.2;
+  const base = ctx.globalAlpha;
+  if (curl > 0.01) {
+    const kx = tip - 4.6;
+    ctx.beginPath();
+    ctx.moveTo(kx - 1.2, -ry * 0.6);
+    ctx.quadraticCurveTo(kx + 2.4, 0, kx - 1.2, ry * 0.6);
+    ctx.globalAlpha = base * 0.55 * curl;
+    ctx.stroke();
+  }
+  const crease = lerp(5, 3.4, curl);
+  ctx.beginPath();
+  ctx.moveTo(tip - 0.5, -4.4);
+  ctx.lineTo(tip - 0.5 - crease, -3.2);
+  ctx.moveTo(tip - 0.5, 4.4);
+  ctx.lineTo(tip - 0.5 - crease, 3.2);
+  ctx.globalAlpha = base * 0.7;
   ctx.stroke();
   ctx.restore();
 }
@@ -1114,7 +1131,7 @@ function withAlpha(hex, a) {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 /** A foreleg reaching from the shoulder to the paw at (px, py). */
-function drawForeleg(ctx, c, sx, sy, px, py, side, W = 24) {
+function drawForeleg(ctx, c, sx, sy, px, py, side, W = 24, curl = 0) {
   const away = side === "L" ? -1 : 1;
   const dx = px - sx;
   const dy = py - sy;
@@ -1156,7 +1173,7 @@ function drawForeleg(ctx, c, sx, sy, px, py, side, W = 24) {
   }
   ctx.restore();
   const [, , ux, uy] = quadAt(sx, sy, cx, cy, px, py, 1);
-  drawPaw(ctx, c, px + ux * 3, py + uy * 3, ux, uy);
+  drawPaw(ctx, c, px + ux * 3, py + uy * 3, ux, uy, curl);
 }
 /** The striped tail curling out behind the outer hip (tucks low when napping). */
 function drawTail(ctx, c, layout, now, sleepAmt = 0, breath = 0, flick = 0) {
@@ -3149,6 +3166,10 @@ export function createClackTabby(className = "clack-pet") {
   let pawLY = layout.restPawL.y;
   let pawRX = layout.restPawR.x;
   let pawRY = layout.restPawR.y;
+  // How far (0..1) each paw's toes are tucked: the paw that is not striking
+  // curls slightly while the other types.
+  let curlL = 0;
+  let curlR = 0;
   let strikeSide = null;
   let strikeTarget = { x: layout.restPawL.x, y: layout.restPawL.y };
   let strikeUntil = 0;
@@ -3638,6 +3659,18 @@ export function createClackTabby(className = "clack-pet") {
     pawLY = lerp(pawLY, desLY, kPaw);
     pawRX = lerp(pawRX, desRX, kPaw);
     pawRY = lerp(pawRY, desRY, kPaw);
+    // The paw that is not striking tucks its toes a little, easing in and
+    // out slowly so quick hand changes never flicker.
+    {
+      const kCurl = 1 - Math.exp(-10 * dt);
+      const awake = 1 - sleepAmt;
+      const wantL = isTyping && strikeSide === "R" ? awake : 0;
+      const wantR = isTyping && strikeSide === "L" ? awake : 0;
+      curlL = lerp(curlL, wantL, kCurl);
+      curlR = lerp(curlR, wantR, kCurl);
+      if (wantL === 0 && curlL < 0.01) curlL = 0;
+      if (wantR === 0 && curlR < 0.01) curlR = 0;
+    }
     if (sleepAmt > 0.78 && !hp) {
       if (now >= nextZAt && sleepZs.length < 4) {
         zBigToggle = !zBigToggle;
@@ -3677,7 +3710,8 @@ export function createClackTabby(className = "clack-pet") {
     const active =
       hp || isTyping || isMousing || isPetted || isChasing ||
       now < Math.max(strikeUntil + 300, mousingUntil + 300, happyUntil, errorUntil) ||
-      chaseAmt > 0.002 || petAmt > 0 || bubbles.length || clickRings.length ||
+      chaseAmt > 0.002 || petAmt > 0 || curlL > 0 || curlR > 0 ||
+      bubbles.length || clickRings.length ||
       hearts.length || blink || twitch || flick || yawn ||
       (sleepAmt > 0 && sleepAmt < 0.995) || now - lastActivityAt < 300;
     if (!active && now - lastPaint < 1000 / 15 - 0.5) {
@@ -3857,8 +3891,8 @@ export function createClackTabby(className = "clack-pet") {
       const sRX = lerp(awakeHeadX + 24 + right, layout.sleepShRX, sleepAmt);
       const sRY = lerp(awakeHeadY + 100 - right, 289, sleepAmt);
       const armW = lerp(24, 18.5, sleepAmt);
-      drawForeleg(ctx, c, sLX, sLY, pawLX, pawLY, "L", armW);
-      drawForeleg(ctx, c, sRX, sRY, pawRX, pawRY, "R", armW);
+      drawForeleg(ctx, c, sLX, sLY, pawLX, pawLY, "L", armW, curlL);
+      drawForeleg(ctx, c, sRX, sRY, pawRX, pawRY, "R", armW, curlR);
     }
     drawSleepZs(ctx, c, sleepZs);
     drawBubbles(ctx, bubbles);
